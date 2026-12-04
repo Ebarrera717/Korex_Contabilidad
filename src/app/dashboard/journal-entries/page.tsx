@@ -19,6 +19,7 @@ import {
   Layers,
   Sparkles
 } from 'lucide-react';
+import SearchableSelect from '@/components/SearchableSelect';
 
 interface JournalEntryLine {
   id?: string;
@@ -29,6 +30,7 @@ interface JournalEntryLine {
   thirdPartyName?: string | null;
   costCenterId?: string | null;
   description: string;
+  documentReference?: string;
   debit: number;
   credit: number;
   baseAmount?: number | null;
@@ -54,27 +56,31 @@ export default function JournalEntriesPage() {
   const [showModal, setShowModal] = useState(false);
   const [pucAccounts, setPucAccounts] = useState<any[]>([]);
   const [thirdParties, setThirdParties] = useState<any[]>([]);
+  const [costCenters, setCostCenters] = useState<any[]>([]);
+  const [documentTypes, setDocumentTypes] = useState<any[]>([]);
 
   // Form State
   const [formData, setFormData] = useState<{
-    entryType: string;
+    documentTypeId: string;
     date: string;
     concept: string;
     lines: {
       accountId: string;
       thirdPartyId: string;
+      costCenterId: string;
       description: string;
+      documentReference: string;
       debit: number;
       credit: number;
       baseAmount: number;
     }[];
   }>({
-    entryType: 'CC',
+    documentTypeId: '1',
     date: new Date().toISOString().split('T')[0],
     concept: '',
     lines: [
-      { accountId: '', thirdPartyId: '', description: '', debit: 0, credit: 0, baseAmount: 0 },
-      { accountId: '', thirdPartyId: '', description: '', debit: 0, credit: 0, baseAmount: 0 }
+      { accountId: '', thirdPartyId: '', costCenterId: '', description: '', documentReference: '', debit: 0, credit: 0, baseAmount: 0 },
+      { accountId: '', thirdPartyId: '', costCenterId: '', description: '', documentReference: '', debit: 0, credit: 0, baseAmount: 0 }
     ]
   });
 
@@ -95,17 +101,33 @@ export default function JournalEntriesPage() {
 
   const loadBaseData = async () => {
     try {
-      const [resPuc, resThird] = await Promise.all([
-        fetch('/api/puc'),
-        fetch('/api/third-parties')
+      const [resPuc, resThird, resCc, resDt] = await Promise.all([
+        fetch('/api/puc?movementOnly=true'),
+        fetch('/api/third-parties'),
+        fetch('/api/cost-centers'),
+        fetch('/api/document-types')
       ]);
       if (resPuc.ok) {
         const json = await resPuc.json();
-        setPucAccounts((json.data || json || []).filter((a: any) => a.isAuxiliary || a.code.length >= 6));
+        // Solo cuentas auxiliares que permiten movimiento (las mayores NO se muestran)
+        const onlyAux = (json.data || json || []).filter((a: any) => Boolean(a.allowsMovement));
+        setPucAccounts(onlyAux);
       }
       if (resThird.ok) {
         const json = await resThird.json();
         setThirdParties(json.data || json || []);
+      }
+      if (resCc.ok) {
+        const json = await resCc.json();
+        setCostCenters((json.data || json || []).filter((c: any) => c.isActive !== false));
+      }
+      if (resDt.ok) {
+        const json = await resDt.json();
+        const dtList = (json.data || json || []).filter((d: any) => d.isActive !== false);
+        setDocumentTypes(dtList);
+        if (dtList.length > 0) {
+          setFormData((prev) => ({ ...prev, documentTypeId: String(dtList[0].id) }));
+        }
       }
     } catch (e) {
       console.error('Error cargando datos base:', e);
@@ -127,7 +149,7 @@ export default function JournalEntriesPage() {
       ...prev,
       lines: [
         ...prev.lines,
-        { accountId: '', thirdPartyId: '', description: prev.concept || '', debit: 0, credit: 0, baseAmount: 0 }
+        { accountId: '', thirdPartyId: '', costCenterId: '', description: prev.concept || '', documentReference: '', debit: 0, credit: 0, baseAmount: 0 }
       ]
     }));
   };
@@ -159,10 +181,27 @@ export default function JournalEntriesPage() {
     }
 
     try {
+      const payload = {
+        companyId: 1,
+        documentTypeId: Number(formData.documentTypeId) || 1,
+        entryDate: formData.date,
+        concept: formData.concept,
+        items: formData.lines.map((l) => ({
+          accountId: Number(l.accountId),
+          thirdPartyId: l.thirdPartyId ? Number(l.thirdPartyId) : null,
+          costCenterId: l.costCenterId ? Number(l.costCenterId) : null,
+          debit: Number(l.debit) || 0,
+          credit: Number(l.credit) || 0,
+          baseAmount: Number(l.baseAmount) || 0,
+          description: l.description || formData.concept,
+          documentReference: l.documentReference || null
+        }))
+      };
+
       const res = await fetch('/api/journal-entries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       });
 
       if (res.ok) {
@@ -449,17 +488,19 @@ export default function JournalEntriesPage() {
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Comprobante</label>
                   <select
-                    value={formData.entryType}
-                    onChange={(e) => setFormData({ ...formData, entryType: e.target.value })}
+                    value={formData.documentTypeId}
+                    onChange={(e) => setFormData({ ...formData, documentTypeId: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="CC">CC - Comprobante Contable / Diario</option>
-                    <option value="CI">CI - Recibo de Caja / Ingreso</option>
-                    <option value="CE">CE - Comprobante de Egreso</option>
-                    <option value="FV">FV - Factura de Venta</option>
-                    <option value="FC">FC - Factura de Compra</option>
-                    <option value="NC">NC - Nota Crédito</option>
-                    <option value="ND">ND - Nota Débito</option>
+                    {documentTypes.length > 0 ? (
+                      documentTypes.map((dt) => (
+                        <option key={dt.id} value={dt.id}>
+                          {dt.code} - {dt.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="1">CC - Comprobante Contable / Diario</option>
+                    )}
                   </select>
                 </div>
 
@@ -490,71 +531,83 @@ export default function JournalEntriesPage() {
               {/* Grid de Movimientos Contables */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Líneas de Movimiento Contable</h4>
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Líneas de Movimiento Contable</h4>
+                    <p className="text-[11px] text-slate-500">
+                      Solo cuentas auxiliares de movimiento ({pucAccounts.length} disponibles). Usa el buscador en Cuenta, Tercero o Centro de Costo.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={handleAddLine}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>+ Agregar Línea</span>
+                    <span>Agregar Línea</span>
                   </button>
                 </div>
 
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-600">
-                        <th className="py-2.5 px-3 w-1/4">Cuenta PUC</th>
-                        <th className="py-2.5 px-3 w-1/5">Tercero</th>
-                        <th className="py-2.5 px-3">Detalle / Concepto</th>
-                        <th className="py-2.5 px-3 w-28 text-right">Débito ($)</th>
-                        <th className="py-2.5 px-3 w-28 text-right">Crédito ($)</th>
-                        <th className="py-2.5 px-2 w-10 text-center"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {formData.lines.map((line, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/50">
-                          <td className="p-2">
-                            <select
+                <div className="space-y-3">
+                  {formData.lines.map((line, idx) => {
+                    const selectedAcc = pucAccounts.find((a) => String(a.id) === String(line.accountId));
+                    return (
+                      <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-white shadow-sm space-y-2.5">
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                          <div className="md:col-span-4">
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Cuenta PUC (Auxiliar) * {selectedAcc?.requiresThirdParty ? '• Exige Tercero' : ''} {selectedAcc?.requiresCostCenter ? '• Exige CC' : ''}
+                            </label>
+                            <SearchableSelect
                               required
                               value={line.accountId}
-                              onChange={(e) => handleLineChange(idx, 'accountId', e.target.value)}
-                              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900"
-                            >
-                              <option value="">-- Seleccione Cuenta --</option>
-                              {pucAccounts.map((acc) => (
-                                <option key={acc.id} value={acc.id}>
-                                  {acc.code} - {acc.name}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="p-2">
-                            <select
-                              value={line.thirdPartyId}
-                              onChange={(e) => handleLineChange(idx, 'thirdPartyId', e.target.value)}
-                              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900"
-                            >
-                              <option value="">-- Opcional Tercero --</option>
-                              {thirdParties.map((tp) => (
-                                <option key={tp.id} value={tp.id}>
-                                  {tp.documentNumber} - {tp.businessName || `${tp.firstName || ''} ${tp.lastName || ''}`}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="p-2">
-                            <input
-                              type="text"
-                              value={line.description}
-                              onChange={(e) => handleLineChange(idx, 'description', e.target.value)}
-                              placeholder="Detalle del movimiento"
-                              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900"
+                              onChange={(val) => handleLineChange(idx, 'accountId', val)}
+                              placeholder="-- Buscar Cuenta Auxiliar --"
+                              searchPlaceholder="Código o nombre de cuenta..."
+                              options={pucAccounts.map((acc) => ({
+                                value: acc.id,
+                                label: `${acc.code} - ${acc.name}`,
+                                sublabel: acc.nature === 'DEBIT' ? 'Débito' : 'Crédito'
+                              }))}
                             />
-                          </td>
-                          <td className="p-2">
+                          </div>
+
+                          <div className="md:col-span-3">
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Tercero {selectedAcc?.requiresThirdParty ? '*' : '(Opcional)'}
+                            </label>
+                            <SearchableSelect
+                              required={Boolean(selectedAcc?.requiresThirdParty)}
+                              value={line.thirdPartyId}
+                              onChange={(val) => handleLineChange(idx, 'thirdPartyId', val)}
+                              placeholder="-- Filtrar Tercero --"
+                              searchPlaceholder="NIT, cédula o nombre..."
+                              options={thirdParties.map((tp) => ({
+                                value: tp.id,
+                                label: `${tp.documentNumber} - ${tp.fullName || tp.businessName || ''}`,
+                                sublabel: tp.taxRegime || undefined
+                              }))}
+                            />
+                          </div>
+
+                          <div className="md:col-span-2">
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Centro de Costo {selectedAcc?.requiresCostCenter ? '*' : ''}
+                            </label>
+                            <SearchableSelect
+                              required={Boolean(selectedAcc?.requiresCostCenter)}
+                              value={line.costCenterId}
+                              onChange={(val) => handleLineChange(idx, 'costCenterId', val)}
+                              placeholder="-- Centro Costo --"
+                              searchPlaceholder="Código o nombre..."
+                              options={costCenters.map((cc) => ({
+                                value: cc.id,
+                                label: `${cc.code} - ${cc.name}`
+                              }))}
+                            />
+                          </div>
+
+                          <div className="md:col-span-1">
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1 text-right">Débito ($)</label>
                             <input
                               type="number"
                               step="0.01"
@@ -567,8 +620,10 @@ export default function JournalEntriesPage() {
                               }}
                               className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-right font-mono font-bold text-slate-900"
                             />
-                          </td>
-                          <td className="p-2">
+                          </div>
+
+                          <div className="md:col-span-1">
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1 text-right">Crédito ($)</label>
                             <input
                               type="number"
                               step="0.01"
@@ -581,21 +636,54 @@ export default function JournalEntriesPage() {
                               }}
                               className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-right font-mono font-bold text-slate-900"
                             />
-                          </td>
-                          <td className="p-2 text-center">
+                          </div>
+
+                          <div className="md:col-span-1 flex justify-end">
                             <button
                               type="button"
                               onClick={() => handleRemoveLine(idx)}
-                              className="p-1 text-slate-400 hover:text-rose-600 rounded-lg"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
                               title="Eliminar Línea"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-1 border-t border-slate-100">
+                          <div className="md:col-span-6">
+                            <input
+                              type="text"
+                              value={line.description}
+                              onChange={(e) => handleLineChange(idx, 'description', e.target.value)}
+                              placeholder="Detalle / Concepto de la línea"
+                              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="md:col-span-3">
+                            <input
+                              type="text"
+                              value={line.documentReference}
+                              onChange={(e) => handleLineChange(idx, 'documentReference', e.target.value)}
+                              placeholder="Doc. Referencia (Ej: FV-1020)"
+                              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900"
+                            />
+                          </div>
+                          <div className="md:col-span-3">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={line.baseAmount || ''}
+                              onChange={(e) => handleLineChange(idx, 'baseAmount', parseFloat(e.target.value) || 0)}
+                              placeholder="Base Gravable ($)"
+                              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-right font-mono text-slate-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

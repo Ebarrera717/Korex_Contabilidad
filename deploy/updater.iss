@@ -33,4 +33,4 @@ Source: "..\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createalls
 [Run]
 ; Ejecución incremental del actualizador SQL sin destruir datos
 Filename: "{app}\node.exe"; Parameters: "{app}\deploy\gen_schema_json.js"; StatusMsg: "Aplicando actualizaciones de base de datos..."; Flags: runhidden
-Filename: "http://localhost:3002"; Flags: shellexec runasoriginaluser postinstall nowait; Description: "Abrir Korex_Contabilidad actualizado"
+Filename: "http://localhost:3003"; Flags: shellexec runasoriginaluser postinstall nowait; Description: "Abrir Korex_Contabilidad actualizado"

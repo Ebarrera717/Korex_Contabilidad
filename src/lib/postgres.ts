@@ -42,3 +42,11 @@ export async function executePostgresQuery<T = any>(query: string, params: any[]
     const res = await pool.query(query, params);
     return res.rows || [];
 }
+
+export async function executeQuery<T extends Record<string, any> = any>(query: string, params: any[] = []) {
+    const pool = getPostgresPool();
+    return await pool.query<T>(query, params);
+}
+
+export { isSQLServerMode } from './sqlserver';
+

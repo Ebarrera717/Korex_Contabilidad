@@ -74,7 +74,7 @@ async function generateSchemaAndUpdaters() {
         const ssFiles = fs.readdirSync(sqlServerDir).filter(f => f.endsWith('.sql')).sort();
         for (const file of ssFiles) {
             sqlServerScript += `-- --- OBJETO T-SQL: ${file} ---\n`;
-            sqlServerScript += fs.readFileSync(path.join(sqlServerDir, file), 'utf8') + '\n\n';
+            sqlServerScript += fs.readFileSync(path.join(sqlServerDir, file), 'utf8') + '\nGO\n\n';
         }
     }
 

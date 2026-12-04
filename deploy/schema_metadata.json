@@ -1,12 +1,12 @@
 {
   "system": "Korex_Contabilidad",
   "version": "1.0.0",
-  "buildDate": "2026-09-29T19:22:54.616Z",
+  "buildDate": "2026-12-04T17:59:01.235Z",
   "databases": {
     "postgresql": {
       "tables": 6,
-      "procedures": 40,
-      "functions": 41
+      "procedures": 43,
+      "functions": 43
     },
     "sqlserver": {
       "files": 12

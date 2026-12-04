@@ -104,21 +104,76 @@ async function initPostgresBlankDb() {
     }
 }
 
+function parseSqlServerEnvUrl() {
+    try {
+        const envPath = path.join(rootDir, '.env');
+        if (!fs.existsSync(envPath)) return null;
+        const content = fs.readFileSync(envPath, 'utf8');
+        const match = content.match(/^DATABASE_URL_SQLSERVER\s*=\s*["']?([^"'\r\n]+)/m) || content.match(/^DATABASE_URL\s*=\s*["']?([^"'\r\n]+)/m);
+        if (!match || !match[1]) return null;
+        const url = match[1].replace(/["']/g, '').trim();
+        if (!url.startsWith('sqlserver://') && !url.startsWith('mssql://')) return null;
+
+        const clean = url.replace(/^(sqlserver|mssql):\/\//i, '');
+        const hostPortPart = clean.split(';')[0];
+        let host = hostPortPart.split(':')[0] || 'localhost';
+        let port = parseInt(hostPortPart.split(':')[1] || '1433', 10);
+        let instanceName;
+        if (host.includes('\\')) {
+            const parts = host.split('\\');
+            host = parts[0];
+            instanceName = parts[1];
+        }
+        let database = 'Korex_Contabilidad_sql';
+        let user = 'sa';
+        let password = '';
+        for (const p of clean.split(';')) {
+            const eqIdx = p.indexOf('=');
+            if (eqIdx > 0) {
+                const key = p.substring(0, eqIdx).trim().toLowerCase();
+                const val = decodeURIComponent(p.substring(eqIdx + 1).trim());
+                if (key === 'database') database = val;
+                else if (key === 'user' || key === 'user id' || key === 'uid') user = val;
+                else if (key === 'password' || key === 'pwd') password = val;
+                else if (key === 'port') port = parseInt(val, 10) || 1433;
+            }
+        }
+        const cfg = {
+            user,
+            password,
+            server: host,
+            port: instanceName ? undefined : port,
+            database: 'master',
+            targetDatabase: database,
+            options: { encrypt: false, trustServerCertificate: true }
+        };
+        if (instanceName) cfg.options.instanceName = instanceName;
+        return cfg;
+    } catch (e) {
+        return null;
+    }
+}
+
 async function initSqlServerBlankDb() {
+    const envConfig = parseSqlServerEnvUrl();
+    const targetDbName = (envConfig && envConfig.targetDatabase) || 'Korex_Contabilidad_sql';
+
     console.log('\n================================================================');
     console.log('   INICIALIZANDO BASE DE DATOS EN BLANCO: SQL SERVER');
-    console.log('   Base de Datos: Korex_Contabilidad_sql');
+    console.log(`   Base de Datos: ${targetDbName}`);
     console.log('================================================================\n');
 
     let poolMaster = null;
     let poolDb = null;
     let activeConfig = null;
 
-    const credentialOptions = [
+    const credentialOptions = [];
+    if (envConfig) credentialOptions.push(envConfig);
+    credentialOptions.push(
         { user: 'zeusagencias', password: 'zzeusagencias', server: 'localhost', port: 1433, database: 'master', options: { encrypt: false, trustServerCertificate: true } },
         { user: 'sa', password: 'zzeusagencias', server: 'localhost', port: 1433, database: 'master', options: { encrypt: false, trustServerCertificate: true } },
         { user: 'sa', password: 'password', server: 'localhost', port: 1433, database: 'master', options: { encrypt: false, trustServerCertificate: true } }
-    ];
+    );
 
     for (const cfg of credentialOptions) {
         try {
@@ -129,43 +184,74 @@ async function initSqlServerBlankDb() {
     }
 
     if (!poolMaster || !activeConfig) {
-        console.error('❌ Error conectando a SQL Server: No se pudo autenticar con usuarios predeterminados (zeusagencias / sa).');
+        console.error('❌ Error conectando a SQL Server: No se pudo autenticar con .env ni usuarios predeterminados (zeusagencias / sa).');
         return;
     }
 
     try {
-        console.log('[1/3] Conectando a master para verificar/crear Korex_Contabilidad_sql...');
+        console.log(`[1/4] Conectando a master para verificar/crear ${targetDbName}...`);
         await poolMaster.request().query(`
-            IF DB_ID('Korex_Contabilidad_sql') IS NULL
+            IF DB_ID('${targetDbName.replace(/'/g, "''")}') IS NULL
             BEGIN
-                CREATE DATABASE [Korex_Contabilidad_sql];
+                CREATE DATABASE [${targetDbName.replace(/\]/g, ']]')}];
             END;
         `);
         await poolMaster.close();
-        console.log('   ✅ Base de datos Korex_Contabilidad_sql lista.');
+        console.log(`   ✅ Base de datos ${targetDbName} lista.`);
 
-        // Conectar a Korex_Contabilidad_sql y aplicar esquema
-        console.log('[2/3] Aplicando esquema T-SQL y procedimientos...');
-        const dbConfig = { ...activeConfig, database: 'Korex_Contabilidad_sql' };
+        // Consolidar ActualizadorSERVER.sql y aplicar esquema
+        console.log('[2/4] Aplicando esquema T-SQL y procedimientos...');
+        require(path.join(rootDir, 'deploy', 'gen_schema_json.js'));
+
+        const dbConfig = { ...activeConfig, database: targetDbName };
+        delete dbConfig.targetDatabase;
         poolDb = await mssql.connect(dbConfig);
 
         const actualizadorPath = path.join(rootDir, 'deploy', 'ActualizadorSERVER.sql');
         if (fs.existsSync(actualizadorPath)) {
             const sqlContent = fs.readFileSync(actualizadorPath, 'utf8');
             const batches = sqlContent.split(/^\s*GO\s*$/mi);
-            for (const batch of batches) {
+            let errorCount = 0;
+            for (let i = 0; i < batches.length; i++) {
+                const batch = batches[i];
                 if (batch.trim()) {
                     try {
                         await poolDb.request().batch(batch);
                     } catch (batchErr) {
-                        // Ignorar advertencias menores en objetos ya existentes
+                        errorCount++;
+                        console.warn(`   ⚠️ Error en lote ${i + 1}: ${batchErr.message}`);
                     }
                 }
             }
-            console.log('   ✅ Script ActualizadorSERVER.sql aplicado exitosamente.');
+            console.log(`   ✅ Script ActualizadorSERVER.sql aplicado (${errorCount} errores).`);
         }
+
+        // Sembrar usuario Administrador inicial
+        console.log('[3/4] Verificando usuario Administrador inicial...');
+        const seedSqlUser = async (name, email, plainPass) => {
+            const hashedPassword = bcrypt.hashSync(plainPass, 10);
+            await poolDb.request()
+                .input('name', name)
+                .input('email', email)
+                .input('pwd', hashedPassword)
+                .query(`
+                    IF NOT EXISTS (SELECT 1 FROM dbo.[User] WHERE LOWER(email) = LOWER(@email))
+                    BEGIN
+                        DECLARE @roleId INT = (SELECT TOP 1 id FROM dbo.[Role] ORDER BY id);
+                        DECLARE @compId INT = (SELECT TOP 1 id FROM dbo.[Company] ORDER BY id);
+                        INSERT INTO dbo.[User] ([name], [email], [passwordHash], [roleId], [companyId], [isActive])
+                        VALUES (@name, @email, @pwd, @roleId, @compId, 1);
+                    END
+                `);
+            console.log(`   ✅ Usuario verificado: ${email}`);
+        };
+
+        await seedSqlUser('Administrador del Sistema', 'admin@korex.com.co', 'Admin123*');
+        await seedSqlUser('Eduardo Barrera', 'ebarrera@zagencias.com', 'admin123');
+        await seedSqlUser('Eduardo Barrera', 'ebarrrera@zagencias.com', 'admin123');
+
         await poolDb.close();
-        console.log('\n>>> 🏆 BASE DE DATOS SQL SERVER EN BLANCO INICIALIZADA AL 100% <<<\n');
+        console.log('\n[4/4] >>> 🏆 BASE DE DATOS SQL SERVER EN BLANCO INICIALIZADA AL 100% <<<\n');
     } catch (err) {
         console.error('❌ Error inicializando base de datos en SQL Server:', err.message);
     }

@@ -4,9 +4,9 @@
   "description": "Sistema de Contabilidad General para Colombia - Plataforma Korex",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3002",
+    "dev": "next dev -p 3003",
     "build": "next build",
-    "start": "next start -p 3002",
+    "start": "next start -p 3003",
     "lint": "eslint",
     "test:full": "node scripts/validate_full_suite.js",
     "test:multidb": "node scripts/test_multidb_runner.js"

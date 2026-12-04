@@ -52,12 +52,30 @@ BEGIN
         [passwordHash] NVARCHAR(255) NOT NULL,
         [roleId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[Role]([id]),
         [companyId] INT NULL FOREIGN KEY REFERENCES [dbo].[Company]([id]),
-        [resetPasswordToken] NVARCHAR(255) NULL UNIQUE,
+        [resetPasswordToken] NVARCHAR(255) NULL,
         [resetPasswordExpires] DATETIME2 NULL,
         [isActive] BIT NOT NULL CONSTRAINT DF_User_isActive DEFAULT 1,
         [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_User_createdAt DEFAULT GETDATE(),
         [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_User_updatedAt DEFAULT GETDATE()
     );
+END;
+
+-- Reemplazar UNIQUE sobre resetPasswordToken (que en SQL Server solo permite un NULL) por índice único filtrado
+DECLARE @uqResetName NVARCHAR(256);
+SELECT @uqResetName = kc.name
+FROM sys.key_constraints kc
+INNER JOIN sys.index_columns ic ON kc.parent_object_id = ic.object_id AND kc.unique_index_id = ic.index_id
+INNER JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+WHERE kc.parent_object_id = OBJECT_ID(N'[dbo].[User]')
+  AND kc.type = 'UQ'
+  AND c.name = 'resetPasswordToken';
+IF @uqResetName IS NOT NULL
+BEGIN
+    EXEC(N'ALTER TABLE [dbo].[User] DROP CONSTRAINT [' + @uqResetName + ']');
+END;
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE object_id = OBJECT_ID(N'[dbo].[User]') AND name = N'UQ_User_resetPasswordToken')
+BEGIN
+    CREATE UNIQUE NONCLUSTERED INDEX [UQ_User_resetPasswordToken] ON [dbo].[User]([resetPasswordToken]) WHERE [resetPasswordToken] IS NOT NULL;
 END;
 
 IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[Account]') AND type in (N'U'))
@@ -273,3 +291,156 @@ BEGIN
     CREATE NONCLUSTERED INDEX [IX_Traceability_code] ON [dbo].[TraceabilityLog]([code]);
     CREATE NONCLUSTERED INDEX [IX_Traceability_module] ON [dbo].[TraceabilityLog]([module]);
 END;
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[JournalEntry]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[JournalEntry] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [companyId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[Company]([id]),
+        [documentTypeId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[DocumentType]([id]),
+        [consecutiveNumber] INT NOT NULL CONSTRAINT DF_JE_consNum DEFAULT 1,
+        [consecutive] INT NOT NULL CONSTRAINT DF_JE_cons DEFAULT 1,
+        [entryNumber] NVARCHAR(50) NULL,
+        [entryDate] DATETIME2 NOT NULL,
+        [thirdPartyId] INT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]),
+        [concept] NVARCHAR(255) NOT NULL,
+        [observation] NVARCHAR(MAX) NULL,
+        [totalDebit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JE_debit DEFAULT 0,
+        [totalCredit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JE_credit DEFAULT 0,
+        [status] NVARCHAR(20) NOT NULL CONSTRAINT DF_JE_status DEFAULT 'DRAFT',
+        [createdById] INT NOT NULL,
+        [postedAt] DATETIME2 NULL,
+        [annulledAt] DATETIME2 NULL,
+        [annulmentReason] NVARCHAR(MAX) NULL,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_JE_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_JE_updatedAt DEFAULT GETDATE()
+    );
+    CREATE NONCLUSTERED INDEX [IX_JournalEntry_date] ON [dbo].[JournalEntry]([entryDate]);
+    CREATE NONCLUSTERED INDEX [IX_JournalEntry_status] ON [dbo].[JournalEntry]([status]);
+    CREATE NONCLUSTERED INDEX [IX_JournalEntry_doc] ON [dbo].[JournalEntry]([documentTypeId], [consecutiveNumber]);
+END;
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[JournalEntryLine]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[JournalEntryLine] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [journalEntryId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[JournalEntry]([id]) ON DELETE CASCADE,
+        [lineNumber] INT NOT NULL CONSTRAINT DF_JEL_lineNum DEFAULT 1,
+        [accountId] INT NOT NULL,
+        [thirdPartyId] INT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]),
+        [costCenterId] INT NULL FOREIGN KEY REFERENCES [dbo].[CostCenter]([id]),
+        [debit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEL_debit DEFAULT 0,
+        [credit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEL_credit DEFAULT 0,
+        [baseAmount] DECIMAL(18, 4) NULL CONSTRAINT DF_JEL_base DEFAULT 0,
+        [description] NVARCHAR(255) NULL,
+        [documentReference] NVARCHAR(100) NULL,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_JEL_createdAt DEFAULT GETDATE()
+    );
+    CREATE NONCLUSTERED INDEX [IX_JournalLine_entry] ON [dbo].[JournalEntryLine]([journalEntryId]);
+    CREATE NONCLUSTERED INDEX [IX_JournalLine_account] ON [dbo].[JournalEntryLine]([accountId]);
+    CREATE NONCLUSTERED INDEX [IX_JournalLine_third] ON [dbo].[JournalEntryLine]([thirdPartyId]);
+END;
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[JournalEntryItem]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[JournalEntryItem] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [journalEntryId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[JournalEntry]([id]) ON DELETE CASCADE,
+        [accountId] INT NOT NULL,
+        [thirdPartyId] INT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]),
+        [costCenterId] INT NULL FOREIGN KEY REFERENCES [dbo].[CostCenter]([id]),
+        [debit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEI_debit DEFAULT 0,
+        [credit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEI_credit DEFAULT 0,
+        [baseAmount] DECIMAL(18, 4) NULL CONSTRAINT DF_JEI_base DEFAULT 0,
+        [description] NVARCHAR(255) NULL,
+        [documentReference] NVARCHAR(100) NULL,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_JEI_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_JEI_updatedAt DEFAULT GETDATE()
+    );
+END;
+
+-- Extensiones de Terceros para Facturación Electrónica e Informes Fiscales (Colombia / DIAN)
+IF COL_LENGTH('dbo.ThirdParty', 'tradeName') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [tradeName] NVARCHAR(255) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'billingEmail') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [billingEmail] NVARCHAR(150) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'postalCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [postalCode] NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'municipalityCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [municipalityCode] NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'departmentCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [departmentCode] NVARCHAR(10) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'countryCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [countryCode] NVARCHAR(10) NOT NULL CONSTRAINT DF_TP_countryCode DEFAULT 'CO';
+IF COL_LENGTH('dbo.ThirdParty', 'ciiuCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [ciiuCode] NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'mercantileRegistration') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [mercantileRegistration] NVARCHAR(50) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'mobilePhone') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [mobilePhone] NVARCHAR(50) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'taxpayerType') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [taxpayerType] NVARCHAR(10) NOT NULL CONSTRAINT DF_TP_taxpayerType DEFAULT '1';
+
+-- Tabla Universal de Parámetros Contables y Fiscales (Skill: catalog-parameters-crud)
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[AccountingCatalogParameter]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[AccountingCatalogParameter] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [category] NVARCHAR(80) NOT NULL,
+        [code] NVARCHAR(60) NOT NULL,
+        [name] NVARCHAR(255) NOT NULL,
+        [dianCode] NVARCHAR(40) NULL,
+        [description] NVARCHAR(MAX) NULL,
+        [extraJson] NVARCHAR(MAX) NULL,
+        [sortOrder] INT NOT NULL CONSTRAINT DF_ACP_sort DEFAULT 0,
+        [isSystem] BIT NOT NULL CONSTRAINT DF_ACP_sys DEFAULT 0,
+        [isActive] BIT NOT NULL CONSTRAINT DF_ACP_active DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_ACP_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_ACP_updatedAt DEFAULT GETDATE(),
+        CONSTRAINT [UQ_AccountingCatalogParameter_cat_code] UNIQUE ([category], [code])
+    );
+    CREATE NONCLUSTERED INDEX [IX_CatalogParam_category] ON [dbo].[AccountingCatalogParameter]([category]);
+END;
+
+-- Tabla de Subdivisiones de Tercero (Clientes y Proveedores múltiples por Tercero)
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[ThirdPartySubdivision]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[ThirdPartySubdivision] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [thirdPartyId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]) ON DELETE CASCADE,
+        [subdivisionType] NVARCHAR(20) NOT NULL, -- 'CUSTOMER' | 'SUPPLIER'
+        [code] NVARCHAR(50) NOT NULL,
+        [name] NVARCHAR(255) NOT NULL,
+        [commercialName] NVARCHAR(255) NULL,
+        [branchAddress] NVARCHAR(255) NULL,
+        [city] NVARCHAR(100) NULL,
+        [municipalityCode] NVARCHAR(20) NULL,
+        [phone] NVARCHAR(50) NULL,
+        [contactName] NVARCHAR(150) NULL,
+        [billingEmail] NVARCHAR(150) NULL,
+        [paymentTermCode] NVARCHAR(50) NULL,
+        [paymentDays] INT NOT NULL CONSTRAINT DF_TPS_payDays DEFAULT 0,
+        [creditLimit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_TPS_creditLimit DEFAULT 0,
+        [accountId] INT NULL FOREIGN KEY REFERENCES [dbo].[Account]([id]),
+        [applyRetefuente] BIT NOT NULL CONSTRAINT DF_TPS_retefuente DEFAULT 1,
+        [applyReteica] BIT NOT NULL CONSTRAINT DF_TPS_reteica DEFAULT 0,
+        [applyReteiva] BIT NOT NULL CONSTRAINT DF_TPS_reteiva DEFAULT 0,
+        [priceList] NVARCHAR(50) NULL,
+        [notes] NVARCHAR(MAX) NULL,
+        [isActive] BIT NOT NULL CONSTRAINT DF_TPS_isActive DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_TPS_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_TPS_updatedAt DEFAULT GETDATE(),
+        CONSTRAINT [UQ_ThirdPartySubdivision_tp_type_code] UNIQUE ([thirdPartyId], [subdivisionType], [code])
+    );
+    CREATE NONCLUSTERED INDEX [IX_TPSubdiv_tp] ON [dbo].[ThirdPartySubdivision]([thirdPartyId]);
+    CREATE NONCLUSTERED INDEX [IX_TPSubdiv_type] ON [dbo].[ThirdPartySubdivision]([subdivisionType]);
+END;
+
+-- Tabla de Consultas Recurrentes Guardadas
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SavedReportQuery]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[SavedReportQuery] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [name] NVARCHAR(150) NOT NULL,
+        [description] NVARCHAR(255) NULL,
+        [module] NVARCHAR(60) NOT NULL CONSTRAINT DF_SRQ_mod DEFAULT 'ACCOUNTING_QUERY',
+        [filtersJson] NVARCHAR(MAX) NOT NULL,
+        [createdById] INT NULL,
+        [isActive] BIT NOT NULL CONSTRAINT DF_SRQ_active DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_SRQ_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_SRQ_updatedAt DEFAULT GETDATE()
+    );
+END;
+
+
+

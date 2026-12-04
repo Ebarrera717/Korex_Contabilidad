@@ -63,12 +63,12 @@ call node "%ROOT_DIR%scripts\validate_full_suite.js"
 
 echo.
 echo ================================================================
-echo  INICIANDO SERVIDOR EN PUERTO 3002...
-echo  URL: http://localhost:3002
+echo  INICIANDO SERVIDOR EN PUERTO 3003...
+echo  URL: http://localhost:3003
 echo ================================================================
 echo.
 
-call npm run dev -- -p 3002
+call npm run dev -- -p 3003
 
 if %ERRORLEVEL% NEQ 0 (
   echo.

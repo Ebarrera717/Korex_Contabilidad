@@ -24,19 +24,25 @@ import {
   Calendar,
   Menu as MenuIcon,
   X,
-  UserCheck
+  UserCheck,
+  Sliders,
+  Search,
+  PieChart
 } from 'lucide-react';
 
 const MENU_ITEMS = [
   { href: '/dashboard', label: 'Tablero Ejecutivo', icon: LayoutDashboard },
   { href: '/dashboard/puc', label: 'Plan de Cuentas (PUC)', icon: BookOpen },
   { href: '/dashboard/third-parties', label: 'Terceros y Clientes', icon: Users },
+  { href: '/dashboard/parameters', label: 'Maestros y Parámetros', icon: Sliders },
   { href: '/dashboard/journal-entries', label: 'Comprobantes y Asientos', icon: Receipt },
+  { href: '/dashboard/queries', label: 'Consultas Avanzadas', icon: Search },
   { href: '/dashboard/treasury', label: 'Tesorería y Bancos', icon: Landmark },
   { href: '/dashboard/receivables', label: 'Cartera (CxC)', icon: CreditCard },
   { href: '/dashboard/payables', label: 'Proveedores (CxP)', icon: ShoppingBag },
   { href: '/dashboard/fixed-assets', label: 'Activos Fijos', icon: Building2 },
   { href: '/dashboard/reports', label: 'Estados Financieros', icon: FileBarChart },
+  { href: '/dashboard/report-designer', label: 'Diseñador de Reportes', icon: PieChart },
   { href: '/dashboard/reports/books', label: 'Libros Oficiales', icon: FileText },
   { href: '/dashboard/taxes', label: 'Impuestos y DIAN (Exógena)', icon: Percent },
   { href: '/dashboard/interfaces', label: 'Interfaces e Importación', icon: ArrowLeftRight },

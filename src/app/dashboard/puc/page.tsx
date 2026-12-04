@@ -1,17 +1,33 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Search, Plus, CheckCircle2, Filter, RefreshCw, X, Layers } from 'lucide-react';
+import {
+  BookOpen,
+  Search,
+  Plus,
+  CheckCircle2,
+  Filter,
+  RefreshCw,
+  X,
+  Database,
+  Upload,
+  AlertCircle
+} from 'lucide-react';
 
 interface Account {
-  id?: string;
+  id?: string | number;
   code: string;
   name: string;
   level: number;
   nature: 'DEBIT' | 'CREDIT';
-  isMovement: boolean;
+  allowsMovement?: boolean;
+  isMovement?: boolean;
+  requiresThirdParty?: boolean;
+  requiresCostCenter?: boolean;
   isActive?: boolean;
 }
+
+type ImportSourceType = 'ZEUS_SQLSERVER' | 'EXTERNAL_SQLSERVER' | 'CSV_EXCEL';
 
 export default function PucPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -20,11 +36,29 @@ export default function PucPage() {
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [showModal, setShowModal] = useState(false);
 
+  // Import Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [sourceType, setSourceType] = useState<ImportSourceType>('ZEUS_SQLSERVER');
+  const [replaceExisting, setReplaceExisting] = useState(true);
+  const [connConfig, setConnConfig] = useState({
+    server: 'ZEUSAGENCIAS10',
+    port: '1433',
+    database: 'ZeusContabilidad_Db',
+    user: 'zeusagencias',
+    password: 'zzeusagencias',
+    customQuery: 'SELECT CODICTA AS code, DESCCTA AS name, NIVELCTA AS level, NATURALEZACTA AS nature, CASE WHEN TIPOCTA = \'D\' THEN 1 ELSE 0 END AS allowsMovement FROM dbo.MAECONT'
+  });
+  const [csvContent, setCsvContent] = useState('');
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [previewData, setPreviewData] = useState<{ total: number; byLevel: Record<string, number>; sample: any[] } | null>(null);
+
   const [formData, setFormData] = useState({
     code: '',
     name: '',
     nature: 'DEBIT',
-    isMovement: true
+    allowsMovement: true
   });
 
   const loadAccounts = async () => {
@@ -34,37 +68,8 @@ export default function PucPage() {
       if (res.ok) {
         const json = await res.json();
         const data = json.data || json || [];
-        if (data.length > 0) {
-          setAccounts(data);
-          return;
-        }
+        setAccounts(data);
       }
-      // Default initial PUC if empty
-      setAccounts([
-        { code: '1', name: 'ACTIVO', level: 1, nature: 'DEBIT', isMovement: false },
-        { code: '11', name: 'DISPONIBLE', level: 2, nature: 'DEBIT', isMovement: false },
-        { code: '1105', name: 'CAJA', level: 3, nature: 'DEBIT', isMovement: false },
-        { code: '110505', name: 'CAJA GENERAL', level: 4, nature: 'DEBIT', isMovement: false },
-        { code: '11050501', name: 'Caja Principal Moneda Local', level: 5, nature: 'DEBIT', isMovement: true },
-        { code: '1110', name: 'BANCOS', level: 3, nature: 'DEBIT', isMovement: false },
-        { code: '111005', name: 'MONEDA NACIONAL', level: 4, nature: 'DEBIT', isMovement: false },
-        { code: '11100501', name: 'Banco Bancolombia Cta Cte 1234', level: 5, nature: 'DEBIT', isMovement: true },
-        { code: '13', name: 'DEUDORES', level: 2, nature: 'DEBIT', isMovement: false },
-        { code: '1305', name: 'CLIENTES', level: 3, nature: 'DEBIT', isMovement: false },
-        { code: '130505', name: 'NACIONALES', level: 4, nature: 'DEBIT', isMovement: false },
-        { code: '13050501', name: 'Clientes Nacionales - Bogotá', level: 5, nature: 'DEBIT', isMovement: true },
-        { code: '2', name: 'PASIVO', level: 1, nature: 'CREDIT', isMovement: false },
-        { code: '22', name: 'PROVEEDORES', level: 2, nature: 'CREDIT', isMovement: false },
-        { code: '2205', name: 'NACIONALES', level: 3, nature: 'CREDIT', isMovement: false },
-        { code: '22050501', name: 'Proveedores Nacionales - Medellín', level: 5, nature: 'CREDIT', isMovement: true },
-        { code: '3', name: 'PATRIMONIO', level: 1, nature: 'CREDIT', isMovement: false },
-        { code: '31', name: 'CAPITAL SOCIAL', level: 2, nature: 'CREDIT', isMovement: false },
-        { code: '3115', name: 'APORTES SOCIALES', level: 3, nature: 'CREDIT', isMovement: false },
-        { code: '4', name: 'INGRESOS', level: 1, nature: 'CREDIT', isMovement: false },
-        { code: '4135', name: 'COMERCIO AL POR MAYOR Y MENOR', level: 3, nature: 'CREDIT', isMovement: false },
-        { code: '5', name: 'GASTOS', level: 1, nature: 'DEBIT', isMovement: false },
-        { code: '5105', name: 'GASTOS DE PERSONAL', level: 3, nature: 'DEBIT', isMovement: false }
-      ]);
     } catch (e) {
       console.error('Error cargando PUC:', e);
     } finally {
@@ -87,6 +92,7 @@ export default function PucPage() {
 
       if (res.ok) {
         setShowModal(false);
+        setFormData({ code: '', name: '', nature: 'DEBIT', allowsMovement: true });
         loadAccounts();
       } else {
         const err = await res.json();
@@ -94,6 +100,75 @@ export default function PucPage() {
       }
     } catch (e) {
       alert('Error de conexión');
+    }
+  };
+
+  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setCsvContent(text);
+    setPreviewData(null);
+  };
+
+  const handlePreviewImport = async () => {
+    try {
+      setImportLoading(true);
+      setImportError(null);
+      setImportSuccess(null);
+      const res = await fetch('/api/puc/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'PREVIEW',
+          sourceType,
+          replaceExisting,
+          connection: connConfig,
+          csvContent
+        })
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setImportError(json.message || 'No se pudo validar el origen.');
+        setPreviewData(null);
+        return;
+      }
+      setPreviewData({ total: json.total, byLevel: json.byLevel, sample: json.sample });
+    } catch (err: any) {
+      setImportError(err.message);
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleExecuteImport = async () => {
+    try {
+      setImportLoading(true);
+      setImportError(null);
+      setImportSuccess(null);
+      const res = await fetch('/api/puc/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'IMPORT',
+          sourceType,
+          replaceExisting,
+          connection: connConfig,
+          csvContent
+        })
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setImportError(json.message || 'Error durante la importación.');
+        return;
+      }
+      setImportSuccess(json.message);
+      setPreviewData(null);
+      await loadAccounts();
+    } catch (err: any) {
+      setImportError(err.message);
+    } finally {
+      setImportLoading(false);
     }
   };
 
@@ -114,12 +189,14 @@ export default function PucPage() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-900">Plan Único de Cuentas (PUC)</h1>
-              <p className="text-xs text-slate-500">Catálogo contable colombiano de 5 niveles bajo normas NIIF / NIC</p>
+              <p className="text-xs text-slate-500">
+                Catálogo contable colombiano de 5 niveles bajo normas NIIF / NIC ({accounts.length} cuentas cargadas)
+              </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={loadAccounts}
             className="p-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
@@ -128,11 +205,23 @@ export default function PucPage() {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
+            onClick={() => {
+              setImportError(null);
+              setImportSuccess(null);
+              setPreviewData(null);
+              setShowImportModal(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
+          >
+            <Database className="w-4 h-4" />
+            <span>Importar PUC (Zeus / Otro)</span>
+          </button>
+          <button
             onClick={() => setShowModal(true)}
             className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm shadow-blue-500/20 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Nueva Cuenta PUC</span>
+            <span>Nueva Cuenta PUC</span>
           </button>
         </div>
       </div>
@@ -182,38 +271,41 @@ export default function PucPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.map((acc, idx) => (
-              <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
-                <td className="py-2.5 px-4 font-mono font-semibold text-blue-600">
-                  {acc.code}
-                </td>
-                <td className="py-2.5 px-4" style={{ paddingLeft: `${(acc.level || 1) * 16}px` }}>
-                  <span className={(acc.level || 1) <= 2 ? 'font-bold text-slate-900' : 'text-slate-700'}>
-                    {acc.name}
-                  </span>
-                </td>
-                <td className="py-2.5 px-4 text-center">
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold text-[10px]">
-                    Nivel {acc.level || (acc.code.length <= 1 ? 1 : acc.code.length <= 2 ? 2 : acc.code.length <= 4 ? 3 : acc.code.length <= 6 ? 4 : 5)}
-                  </span>
-                </td>
-                <td className="py-2.5 px-4 text-center">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${acc.nature === 'DEBIT' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}>
-                    {acc.nature === 'DEBIT' ? 'Débito' : 'Crédito'}
-                  </span>
-                </td>
-                <td className="py-2.5 px-4 text-center">
-                  {acc.isMovement ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold text-[11px]">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Sí (Auxiliar)</span>
+            {filtered.map((acc, idx) => {
+              const isMov = acc.allowsMovement !== undefined ? acc.allowsMovement : acc.isMovement;
+              return (
+                <tr key={acc.id || idx} className="hover:bg-slate-50/60 transition-colors">
+                  <td className="py-2.5 px-4 font-mono font-semibold text-blue-600">
+                    {acc.code}
+                  </td>
+                  <td className="py-2.5 px-4" style={{ paddingLeft: `${(acc.level || 1) * 16}px` }}>
+                    <span className={(acc.level || 1) <= 2 ? 'font-bold text-slate-900' : 'text-slate-700'}>
+                      {acc.name}
                     </span>
-                  ) : (
-                    <span className="text-slate-400 text-[11px]">No (Mayor)</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="py-2.5 px-4 text-center">
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold text-[10px]">
+                      Nivel {acc.level || (acc.code.length <= 1 ? 1 : acc.code.length <= 2 ? 2 : acc.code.length <= 4 ? 3 : acc.code.length <= 6 ? 4 : 5)}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-center">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${acc.nature === 'DEBIT' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}>
+                      {acc.nature === 'DEBIT' ? 'Débito' : 'Crédito'}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-center">
+                    {isMov ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold text-[11px]">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Sí (Auxiliar)</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 text-[11px]">No (Mayor)</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -271,8 +363,8 @@ export default function PucPage() {
                   <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
                     <input
                       type="checkbox"
-                      checked={formData.isMovement}
-                      onChange={(e) => setFormData({ ...formData, isMovement: e.target.checked })}
+                      checked={formData.allowsMovement}
+                      onChange={(e) => setFormData({ ...formData, allowsMovement: e.target.checked })}
                       className="rounded text-blue-600"
                     />
                     <span>Cuenta de Movimiento</span>
@@ -296,6 +388,238 @@ export default function PucPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Importar PUC (Zeus Contabilidad / Otro Sistema / CSV) */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                  <Database className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Importar Plan de Cuentas (PUC)</h3>
+                  <p className="text-xs text-slate-500">Elige el origen (Zeus Contabilidad, otro SQL Server o CSV/Excel) y valida antes de importar</p>
+                </div>
+              </div>
+              <button onClick={() => setShowImportModal(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              {/* Selector de origen */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-2">1. Seleccione el Origen del Plan de Cuentas</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    { key: 'ZEUS_SQLSERVER' as ImportSourceType, label: 'Zeus Contabilidad (MAECONT)' },
+                    { key: 'EXTERNAL_SQLSERVER' as ImportSourceType, label: 'Otro Sistema (SQL Server)' },
+                    { key: 'CSV_EXCEL' as ImportSourceType, label: 'Archivo CSV / Excel' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setSourceType(opt.key);
+                        setPreviewData(null);
+                        setImportError(null);
+                      }}
+                      className={`px-3 py-2.5 rounded-xl text-xs font-semibold border text-left transition-all ${
+                        sourceType === opt.key
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(sourceType === 'ZEUS_SQLSERVER' || sourceType === 'EXTERNAL_SQLSERVER') && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Servidor SQL</label>
+                      <input
+                        type="text"
+                        value={connConfig.server}
+                        onChange={(e) => setConnConfig({ ...connConfig, server: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Puerto</label>
+                      <input
+                        type="text"
+                        value={connConfig.port}
+                        onChange={(e) => setConnConfig({ ...connConfig, port: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Base de Datos</label>
+                      <input
+                        type="text"
+                        value={connConfig.database}
+                        onChange={(e) => setConnConfig({ ...connConfig, database: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Usuario SQL</label>
+                      <input
+                        type="text"
+                        value={connConfig.user}
+                        onChange={(e) => setConnConfig({ ...connConfig, user: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Contraseña</label>
+                      <input
+                        type="password"
+                        value={connConfig.password}
+                        onChange={(e) => setConnConfig({ ...connConfig, password: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+                  {sourceType === 'EXTERNAL_SQLSERVER' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Consulta SELECT (debe retornar: code, name, level, nature, allowsMovement)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={connConfig.customQuery}
+                        onChange={(e) => setConnConfig({ ...connConfig, customQuery: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {sourceType === 'CSV_EXCEL' && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Cargar archivo CSV (columnas: codigo;nombre;nivel;naturaleza;movimiento)
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold cursor-pointer hover:bg-slate-100">
+                      <Upload className="w-3.5 h-3.5" />
+                      Seleccionar .csv
+                      <input type="file" accept=".csv,.txt" onChange={handleCsvFileChange} className="hidden" />
+                    </label>
+                  </div>
+                  <textarea
+                    rows={5}
+                    value={csvContent}
+                    onChange={(e) => setCsvContent(e.target.value)}
+                    placeholder="1;ACTIVO;1;DB;N&#10;11;DISPONIBLE;2;DB;N&#10;11050501;CAJA GENERAL;5;DB;S"
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={replaceExisting}
+                  onChange={(e) => setReplaceExisting(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                Reemplazar cuentas semilla actuales (solo si no existen asientos contables registrados)
+              </label>
+
+              {importError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{importError}</span>
+                </div>
+              )}
+              {importSuccess && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{importSuccess}</span>
+                </div>
+              )}
+
+              {previewData && (
+                <div className="border border-indigo-200 bg-indigo-50/40 rounded-xl p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-900">
+                      Validación exitosa: {previewData.total} cuentas detectadas
+                    </span>
+                    <div className="flex gap-2 text-[11px] text-indigo-700">
+                      {Object.entries(previewData.byLevel).map(([lvl, cnt]) => (
+                        <span key={lvl} className="px-2 py-0.5 bg-white rounded-md border border-indigo-200">
+                          Nivel {lvl}: {cnt}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="max-h-40 overflow-y-auto border border-indigo-100 rounded-lg bg-white">
+                    <table className="w-full text-[11px] text-left">
+                      <thead className="bg-slate-50 text-slate-500">
+                        <tr>
+                          <th className="px-3 py-1.5">Código</th>
+                          <th className="px-3 py-1.5">Nombre</th>
+                          <th className="px-3 py-1.5">Nivel</th>
+                          <th className="px-3 py-1.5">Nat.</th>
+                          <th className="px-3 py-1.5">Mov.</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {previewData.sample.map((s, i) => (
+                          <tr key={i}>
+                            <td className="px-3 py-1 font-mono font-semibold">{s.code}</td>
+                            <td className="px-3 py-1">{s.name}</td>
+                            <td className="px-3 py-1">{s.level}</td>
+                            <td className="px-3 py-1">{s.nature}</td>
+                            <td className="px-3 py-1">{s.allowsMovement ? 'Sí' : 'No'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-200 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                disabled={importLoading}
+                onClick={handlePreviewImport}
+                className="px-4 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-xl disabled:opacity-50"
+              >
+                {importLoading ? 'Procesando...' : 'Validar y Previsualizar'}
+              </button>
+              <button
+                type="button"
+                disabled={importLoading || !previewData}
+                onClick={handleExecuteImport}
+                className="px-4 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl disabled:opacity-50"
+              >
+                Confirmar e Importar PUC
+              </button>
+            </div>
           </div>
         </div>
       )}

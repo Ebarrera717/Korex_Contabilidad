@@ -81,7 +81,7 @@ export default function LoginPage() {
         message: 'No fue posible comunicarse con el servidor',
         detail: err?.message || String(err),
         category: 'SERVER',
-        suggestion: '1. Verifique que el servidor web Next.js esté en ejecución en el puerto 3002.\n2. Compruebe la conectividad de red local.'
+        suggestion: '1. Verifique que el servidor web Next.js esté en ejecución en el puerto 3003.\n2. Compruebe la conectividad de red local.'
       });
       setShowTechnicalDetails(true);
     } finally {

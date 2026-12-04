@@ -80,12 +80,22 @@ export const MANUAL_MODULES: ManualModule[] = [
             },
             {
                 id: 'terceros',
-                title: 'Maestro Único de Terceros con DV',
-                description: 'Gestión unificada de Clientes, Proveedores, Empleados, Socios y cálculo algorítmico de DV.',
+                title: 'Maestro de Terceros, Subdivisiones (Clientes / Proveedores) y FE DIAN',
+                description: 'Gestión unificada del Tercero general (información básica, tributaria, Facturación Electrónica y Exógena DIAN) con múltiples Clientes y Proveedores asignados en la misma pantalla.',
                 technicalDetails: [
                     'Cálculo de Dígito de Verificación DIAN Módulo 11 (src/lib/dian-utils.ts).',
-                    'Procedimiento spThirdPartyGuardar y función fnThirdPartyListar.',
-                    'Endpoint /api/third-parties/dv para cálculo instantáneo.'
+                    'Campos mínimos de FE y Exógena Colombia: Nombre Comercial, Correo FE, CIIU, Matrícula Mercantil, Códigos DANE (Depto/Mpio), Código Postal, Responsabilidades Fiscales.',
+                    'Subdivisiones 1:N en tabla ThirdPartySubdivision (spThirdPartySubdivisionGuardar / spThirdPartySubdivisionEliminar).',
+                    'Endpoint /api/third-parties y /api/third-parties/subdivisions (PostgreSQL + SQL Server).'
+                ]
+            },
+            {
+                id: 'parametros-catalogo',
+                title: 'Parámetros Contables y Fiscales Editables',
+                description: 'Catálogo maestro parametrizable para crear y modificar Tipos de Documento, Regímenes Tributarios, Responsabilidades Fiscales DIAN, Actividades CIIU y Condiciones de Pago.',
+                technicalDetails: [
+                    'Tabla AccountingCatalogParameter y SP spCatalogParameterGuardar en PostgreSQL y SQL Server.',
+                    'Endpoint /api/catalog-parameters y componente CatalogParametersModal integrado en Terceros.'
                 ]
             },
             {

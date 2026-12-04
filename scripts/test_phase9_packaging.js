@@ -97,11 +97,11 @@ async function runPhase9Tests() {
     });
 
     // 8. Aislamiento de Puertos y Rutas de Despliegue
-    const appIsolated = installerPgContent.includes('3002') && installerSsContent.includes('3002');
+    const appIsolated = installerPgContent.includes('3003') && installerSsContent.includes('3003');
 
     results.push({
         Operacion: '8. Aislamiento Operacional y de Red',
-        Validacion: 'Puerto dedicado 3002 y rutas aisladas para Korex_Contabilidad',
+        Validacion: 'Puerto dedicado 3003 y rutas aisladas para Korex_Contabilidad',
         Estado: appIsolated ? '✅ OK' : '❌ FALLO',
         Detalle: 'Independencia total sin interferencia con otros sistemas o puertos'
     });

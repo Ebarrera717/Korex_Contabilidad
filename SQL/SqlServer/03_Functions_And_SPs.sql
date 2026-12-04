@@ -156,7 +156,18 @@ CREATE OR ALTER PROCEDURE [dbo].[spThirdPartyGuardar]
     @p_is_other BIT = 0,
     @p_tax_regime NVARCHAR(100) = NULL,
     @p_fiscal_resp NVARCHAR(255) = NULL,
-    @p_is_active BIT = 1
+    @p_is_active BIT = 1,
+    @p_trade_name NVARCHAR(255) = NULL,
+    @p_billing_email NVARCHAR(150) = NULL,
+    @p_postal_code NVARCHAR(20) = NULL,
+    @p_municipality_code NVARCHAR(20) = NULL,
+    @p_department_code NVARCHAR(10) = NULL,
+    @p_country_code NVARCHAR(10) = 'CO',
+    @p_ciiu_code NVARCHAR(20) = NULL,
+    @p_mercantile_registration NVARCHAR(50) = NULL,
+    @p_mobile_phone NVARCHAR(50) = NULL,
+    @p_taxpayer_type NVARCHAR(10) = '1',
+    @p_out_id INT = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -178,15 +189,22 @@ BEGIN
             [firstName], [secondName], [firstLastName], [secondLastName],
             [fullName], [personType], [address], [city], [state], [country], [phone], [email],
             [isCustomer], [isSupplier], [isEmployee], [isPartner], [isOther],
-            [taxRegime], [fiscalResponsibilities], [isActive], [createdAt], [updatedAt]
+            [taxRegime], [fiscalResponsibilities], [isActive],
+            [tradeName], [billingEmail], [postalCode], [municipalityCode], [departmentCode],
+            [countryCode], [ciiuCode], [mercantileRegistration], [mobilePhone], [taxpayerType],
+            [createdAt], [updatedAt]
         ) VALUES (
             ISNULL(@p_document_type, 'NIT'), RTRIM(LTRIM(@p_document_number)), @p_verification_digit, @p_business_name,
             @p_first_name, @p_second_name, @p_first_last_name, @p_second_last_name,
             @v_full_name, ISNULL(@p_person_type, 'JURIDICA'), @p_address, @p_city, @p_state, ISNULL(@p_country, 'Colombia'), @p_phone, @p_email,
             ISNULL(@p_is_customer, 0), ISNULL(@p_is_supplier, 0), ISNULL(@p_is_employee, 0),
             ISNULL(@p_is_partner, 0), ISNULL(@p_is_other, 0),
-            @p_tax_regime, @p_fiscal_resp, ISNULL(@p_is_active, 1), GETDATE(), GETDATE()
+            @p_tax_regime, @p_fiscal_resp, ISNULL(@p_is_active, 1),
+            @p_trade_name, COALESCE(NULLIF(RTRIM(LTRIM(@p_billing_email)), ''), @p_email), @p_postal_code, @p_municipality_code, @p_department_code,
+            ISNULL(NULLIF(RTRIM(LTRIM(@p_country_code)), ''), 'CO'), @p_ciiu_code, @p_mercantile_registration, @p_mobile_phone, ISNULL(NULLIF(RTRIM(LTRIM(@p_taxpayer_type)), ''), '1'),
+            GETDATE(), GETDATE()
         );
+        SET @p_out_id = SCOPE_IDENTITY();
     END
     ELSE
     BEGIN
@@ -216,8 +234,185 @@ BEGIN
             [taxRegime] = @p_tax_regime,
             [fiscalResponsibilities] = @p_fiscal_resp,
             [isActive] = ISNULL(@p_is_active, [isActive]),
+            [tradeName] = @p_trade_name,
+            [billingEmail] = COALESCE(NULLIF(RTRIM(LTRIM(@p_billing_email)), ''), @p_email),
+            [postalCode] = @p_postal_code,
+            [municipalityCode] = @p_municipality_code,
+            [departmentCode] = @p_department_code,
+            [countryCode] = ISNULL(NULLIF(RTRIM(LTRIM(@p_country_code)), ''), 'CO'),
+            [ciiuCode] = @p_ciiu_code,
+            [mercantileRegistration] = @p_mercantile_registration,
+            [mobilePhone] = @p_mobile_phone,
+            [taxpayerType] = ISNULL(NULLIF(RTRIM(LTRIM(@p_taxpayer_type)), ''), '1'),
             [updatedAt] = GETDATE()
         WHERE [id] = @p_id;
+        SET @p_out_id = @p_id;
+    END
+END;
+GO
+
+-- 3b. spThirdPartySubdivisionGuardar
+CREATE OR ALTER PROCEDURE [dbo].[spThirdPartySubdivisionGuardar]
+    @p_id INT = NULL,
+    @p_third_party_id INT,
+    @p_subdivision_type NVARCHAR(20),
+    @p_code NVARCHAR(50),
+    @p_name NVARCHAR(255),
+    @p_commercial_name NVARCHAR(255) = NULL,
+    @p_branch_address NVARCHAR(255) = NULL,
+    @p_city NVARCHAR(100) = NULL,
+    @p_municipality_code NVARCHAR(20) = NULL,
+    @p_phone NVARCHAR(50) = NULL,
+    @p_contact_name NVARCHAR(150) = NULL,
+    @p_billing_email NVARCHAR(150) = NULL,
+    @p_payment_term_code NVARCHAR(50) = NULL,
+    @p_payment_days INT = 0,
+    @p_credit_limit DECIMAL(18, 4) = 0,
+    @p_account_id INT = NULL,
+    @p_apply_retefuente BIT = 1,
+    @p_apply_reteica BIT = 0,
+    @p_apply_reteiva BIT = 0,
+    @p_price_list NVARCHAR(50) = NULL,
+    @p_notes NVARCHAR(MAX) = NULL,
+    @p_is_active BIT = 1,
+    @p_out_id INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @v_type NVARCHAR(20) = UPPER(RTRIM(LTRIM(@p_subdivision_type)));
+    DECLARE @v_code NVARCHAR(50) = RTRIM(LTRIM(@p_code));
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        SELECT @p_id = [id] FROM [dbo].[ThirdPartySubdivision]
+        WHERE [thirdPartyId] = @p_third_party_id AND [subdivisionType] = @v_type AND [code] = @v_code;
+    END
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        INSERT INTO [dbo].[ThirdPartySubdivision] (
+            [thirdPartyId], [subdivisionType], [code], [name], [commercialName],
+            [branchAddress], [city], [municipalityCode], [phone], [contactName],
+            [billingEmail], [paymentTermCode], [paymentDays], [creditLimit], [accountId],
+            [applyRetefuente], [applyReteica], [applyReteiva], [priceList], [notes],
+            [isActive], [createdAt], [updatedAt]
+        ) VALUES (
+            @p_third_party_id, @v_type, @v_code, RTRIM(LTRIM(@p_name)), @p_commercial_name,
+            @p_branch_address, @p_city, @p_municipality_code, @p_phone, @p_contact_name,
+            @p_billing_email, @p_payment_term_code, ISNULL(@p_payment_days, 0), ISNULL(@p_credit_limit, 0), @p_account_id,
+            ISNULL(@p_apply_retefuente, 1), ISNULL(@p_apply_reteica, 0), ISNULL(@p_apply_reteiva, 0), @p_price_list, @p_notes,
+            ISNULL(@p_is_active, 1), GETDATE(), GETDATE()
+        );
+        SET @p_out_id = SCOPE_IDENTITY();
+    END
+    ELSE
+    BEGIN
+        UPDATE [dbo].[ThirdPartySubdivision]
+        SET
+            [subdivisionType] = @v_type,
+            [code] = @v_code,
+            [name] = RTRIM(LTRIM(@p_name)),
+            [commercialName] = @p_commercial_name,
+            [branchAddress] = @p_branch_address,
+            [city] = @p_city,
+            [municipalityCode] = @p_municipality_code,
+            [phone] = @p_phone,
+            [contactName] = @p_contact_name,
+            [billingEmail] = @p_billing_email,
+            [paymentTermCode] = @p_payment_term_code,
+            [paymentDays] = ISNULL(@p_payment_days, 0),
+            [creditLimit] = ISNULL(@p_credit_limit, 0),
+            [accountId] = @p_account_id,
+            [applyRetefuente] = ISNULL(@p_apply_retefuente, 1),
+            [applyReteica] = ISNULL(@p_apply_reteica, 0),
+            [applyReteiva] = ISNULL(@p_apply_reteiva, 0),
+            [priceList] = @p_price_list,
+            [notes] = @p_notes,
+            [isActive] = ISNULL(@p_is_active, [isActive]),
+            [updatedAt] = GETDATE()
+        WHERE [id] = @p_id;
+        SET @p_out_id = @p_id;
+    END
+
+    UPDATE [dbo].[ThirdParty]
+    SET
+        [isCustomer] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @p_third_party_id AND s.[subdivisionType] = 'CUSTOMER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+        [isSupplier] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @p_third_party_id AND s.[subdivisionType] = 'SUPPLIER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+        [updatedAt] = GETDATE()
+    WHERE [id] = @p_third_party_id;
+END;
+GO
+
+-- 3c. spThirdPartySubdivisionEliminar
+CREATE OR ALTER PROCEDURE [dbo].[spThirdPartySubdivisionEliminar]
+    @p_id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @v_tp_id INT;
+    SELECT @v_tp_id = [thirdPartyId] FROM [dbo].[ThirdPartySubdivision] WHERE [id] = @p_id;
+    DELETE FROM [dbo].[ThirdPartySubdivision] WHERE [id] = @p_id;
+
+    IF @v_tp_id IS NOT NULL
+    BEGIN
+        UPDATE [dbo].[ThirdParty]
+        SET
+            [isCustomer] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @v_tp_id AND s.[subdivisionType] = 'CUSTOMER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+            [isSupplier] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @v_tp_id AND s.[subdivisionType] = 'SUPPLIER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+            [updatedAt] = GETDATE()
+        WHERE [id] = @v_tp_id;
+    END
+END;
+GO
+
+-- 3d. spCatalogParameterGuardar
+CREATE OR ALTER PROCEDURE [dbo].[spCatalogParameterGuardar]
+    @p_id INT = NULL,
+    @p_category NVARCHAR(80),
+    @p_code NVARCHAR(60),
+    @p_name NVARCHAR(255),
+    @p_dian_code NVARCHAR(40) = NULL,
+    @p_description NVARCHAR(MAX) = NULL,
+    @p_extra_json NVARCHAR(MAX) = NULL,
+    @p_sort_order INT = 0,
+    @p_is_active BIT = 1,
+    @p_out_id INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @v_cat NVARCHAR(80) = UPPER(RTRIM(LTRIM(@p_category)));
+    DECLARE @v_code NVARCHAR(60) = RTRIM(LTRIM(@p_code));
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        SELECT @p_id = [id] FROM [dbo].[AccountingCatalogParameter] WHERE [category] = @v_cat AND [code] = @v_code;
+    END
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        INSERT INTO [dbo].[AccountingCatalogParameter] (
+            [category], [code], [name], [dianCode], [description], [extraJson], [sortOrder], [isActive], [createdAt], [updatedAt]
+        ) VALUES (
+            @v_cat, @v_code, RTRIM(LTRIM(@p_name)), NULLIF(RTRIM(LTRIM(@p_dian_code)), ''), @p_description, @p_extra_json,
+            ISNULL(@p_sort_order, 0), ISNULL(@p_is_active, 1), GETDATE(), GETDATE()
+        );
+        SET @p_out_id = SCOPE_IDENTITY();
+    END
+    ELSE
+    BEGIN
+        UPDATE [dbo].[AccountingCatalogParameter]
+        SET
+            [category] = @v_cat,
+            [code] = @v_code,
+            [name] = RTRIM(LTRIM(@p_name)),
+            [dianCode] = NULLIF(RTRIM(LTRIM(@p_dian_code)), ''),
+            [description] = @p_description,
+            [extraJson] = @p_extra_json,
+            [sortOrder] = ISNULL(@p_sort_order, 0),
+            [isActive] = ISNULL(@p_is_active, [isActive]),
+            [updatedAt] = GETDATE()
+        WHERE [id] = @p_id;
+        SET @p_out_id = @p_id;
     END
 END;
 GO

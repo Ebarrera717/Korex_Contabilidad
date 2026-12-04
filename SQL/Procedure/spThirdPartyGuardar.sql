@@ -6,6 +6,8 @@
 DO $$
 BEGIN
     DROP PROCEDURE IF EXISTS public."spThirdPartyGuardar"(INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, VARCHAR, VARCHAR, BOOLEAN);
+    DROP PROCEDURE IF EXISTS public."spThirdPartyGuardar"(INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, VARCHAR, VARCHAR, BOOLEAN);
+    DROP PROCEDURE IF EXISTS public."spThirdPartyGuardar"(INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, VARCHAR, VARCHAR, BOOLEAN, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, INT);
 END $$;
 
 CREATE OR REPLACE PROCEDURE public."spThirdPartyGuardar"(
@@ -32,14 +34,24 @@ CREATE OR REPLACE PROCEDURE public."spThirdPartyGuardar"(
     IN p_is_other BOOLEAN,
     IN p_tax_regime VARCHAR,
     IN p_fiscal_resp VARCHAR,
-    IN p_is_active BOOLEAN
+    IN p_is_active BOOLEAN,
+    IN p_trade_name VARCHAR DEFAULT NULL,
+    IN p_billing_email VARCHAR DEFAULT NULL,
+    IN p_postal_code VARCHAR DEFAULT NULL,
+    IN p_municipality_code VARCHAR DEFAULT NULL,
+    IN p_department_code VARCHAR DEFAULT NULL,
+    IN p_country_code VARCHAR DEFAULT 'CO',
+    IN p_ciiu_code VARCHAR DEFAULT NULL,
+    IN p_mercantile_registration VARCHAR DEFAULT NULL,
+    IN p_mobile_phone VARCHAR DEFAULT NULL,
+    IN p_taxpayer_type VARCHAR DEFAULT '1',
+    INOUT p_out_id INT DEFAULT NULL
 )
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_full_name VARCHAR;
 BEGIN
-    -- Consolidación de nombre completo
     IF UPPER(p_person_type) = 'JURIDICA' OR (p_business_name IS NOT NULL AND TRIM(p_business_name) <> '') THEN
         v_full_name := TRIM(p_business_name);
     ELSE
@@ -57,18 +69,25 @@ BEGIN
             "firstName", "secondName", "firstLastName", "secondLastName",
             "fullName", "personType", address, city, state, country, phone, email,
             "isCustomer", "isSupplier", "isEmployee", "isPartner", "isOther",
-            "taxRegime", "fiscalResponsibilities", "isActive", "createdAt", "updatedAt"
+            "taxRegime", "fiscalResponsibilities", "isActive",
+            "tradeName", "billingEmail", "postalCode", "municipalityCode", "departmentCode",
+            "countryCode", "ciiuCode", "mercantileRegistration", "mobilePhone", "taxpayerType",
+            "createdAt", "updatedAt"
         ) VALUES (
             COALESCE(p_document_type, 'NIT'), TRIM(p_document_number), p_verification_digit, p_business_name,
             p_first_name, p_second_name, p_first_last_name, p_second_last_name,
             v_full_name, COALESCE(p_person_type, 'JURIDICA'), p_address, p_city, p_state, COALESCE(p_country, 'Colombia'), p_phone, p_email,
             COALESCE(p_is_customer, false), COALESCE(p_is_supplier, false), COALESCE(p_is_employee, false),
             COALESCE(p_is_partner, false), COALESCE(p_is_other, false),
-            p_tax_regime, p_fiscal_resp, COALESCE(p_is_active, true), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        );
+            p_tax_regime, p_fiscal_resp, COALESCE(p_is_active, true),
+            p_trade_name, COALESCE(NULLIF(TRIM(p_billing_email), ''), p_email), p_postal_code, p_municipality_code, p_department_code,
+            COALESCE(NULLIF(TRIM(p_country_code), ''), 'CO'), p_ciiu_code, p_mercantile_registration, p_mobile_phone, COALESCE(NULLIF(TRIM(p_taxpayer_type), ''), '1'),
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        RETURNING id INTO p_out_id;
     ELSE
         UPDATE public."ThirdParty"
-        SET 
+        SET
             "documentType" = COALESCE(p_document_type, 'NIT'),
             "documentNumber" = TRIM(p_document_number),
             "verificationDigit" = p_verification_digit,
@@ -93,8 +112,19 @@ BEGIN
             "taxRegime" = p_tax_regime,
             "fiscalResponsibilities" = p_fiscal_resp,
             "isActive" = COALESCE(p_is_active, "isActive"),
+            "tradeName" = p_trade_name,
+            "billingEmail" = COALESCE(NULLIF(TRIM(p_billing_email), ''), p_email),
+            "postalCode" = p_postal_code,
+            "municipalityCode" = p_municipality_code,
+            "departmentCode" = p_department_code,
+            "countryCode" = COALESCE(NULLIF(TRIM(p_country_code), ''), 'CO'),
+            "ciiuCode" = p_ciiu_code,
+            "mercantileRegistration" = p_mercantile_registration,
+            "mobilePhone" = p_mobile_phone,
+            "taxpayerType" = COALESCE(NULLIF(TRIM(p_taxpayer_type), ''), '1'),
             "updatedAt" = CURRENT_TIMESTAMP
         WHERE id = p_id;
+        p_out_id := p_id;
     END IF;
 END;
 $$;

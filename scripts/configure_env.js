@@ -69,7 +69,7 @@ function parseSqlUrl(url) {
 let currentProvider = (rawEnv.DATABASE_PROVIDER || 'postgresql').toLowerCase().trim();
 let currentPg = parsePgUrl(rawEnv.DATABASE_URL_POSTGRES || rawEnv.DATABASE_URL);
 let currentSql = parseSqlUrl(rawEnv.DATABASE_URL_SQLSERVER || rawEnv.DATABASE_URL);
-let currentPort = rawEnv.PORT || '3002';
+let currentPort = rawEnv.PORT || '3003';
 let appSecret = rawEnv.APP_SECRET || 'korex-contabilidad-secret-key-2026-colombia';
 let licSecret = rawEnv.LICENSE_SECRET || 'Korex_Master_License_Secret_Key_2026_Secure';
 

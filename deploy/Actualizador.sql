@@ -1,6 +1,6 @@
 -- ============================================================================
 -- KOREX_CONTABILIDAD - SCRIPT CONSOLIDADO DE ACTUALIZACION (POSTGRESQL)
--- GENERADO AUTOMATICAMENTE: 2026-09-29T19:22:53.496Z
+-- GENERADO AUTOMATICAMENTE: 2026-12-04T17:58:59.854Z
 -- ============================================================================
 
 -- --- TABLA: 01_Accounting_Masters_Tables.sql ---
@@ -330,6 +330,82 @@ CREATE TABLE IF NOT EXISTS public."JournalEntryItem" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Extensiones de Terceros para Facturación Electrónica e Informes Fiscales (Colombia / DIAN)
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "tradeName" VARCHAR(255);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "billingEmail" VARCHAR(150);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "postalCode" VARCHAR(20);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "municipalityCode" VARCHAR(20);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "departmentCode" VARCHAR(10);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "countryCode" VARCHAR(10) NOT NULL DEFAULT 'CO';
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "ciiuCode" VARCHAR(20);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "mercantileRegistration" VARCHAR(50);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "mobilePhone" VARCHAR(50);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "taxpayerType" VARCHAR(10) NOT NULL DEFAULT '1';
+
+-- Tabla Universal de Parámetros Contables y Fiscales (Skill: catalog-parameters-crud)
+CREATE TABLE IF NOT EXISTS public."AccountingCatalogParameter" (
+    id SERIAL PRIMARY KEY,
+    category VARCHAR(80) NOT NULL,
+    code VARCHAR(60) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    "dianCode" VARCHAR(40),
+    description TEXT,
+    "extraJson" JSONB,
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "isSystem" BOOLEAN NOT NULL DEFAULT false,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "UQ_AccountingCatalogParameter_cat_code" UNIQUE (category, code)
+);
+CREATE INDEX IF NOT EXISTS "idx_catalog_param_category" ON public."AccountingCatalogParameter"(category);
+
+-- Tabla de Subdivisiones de Tercero (Clientes y Proveedores múltiples por Tercero)
+CREATE TABLE IF NOT EXISTS public."ThirdPartySubdivision" (
+    id SERIAL PRIMARY KEY,
+    "thirdPartyId" INTEGER NOT NULL REFERENCES public."ThirdParty"(id) ON DELETE CASCADE,
+    "subdivisionType" VARCHAR(20) NOT NULL, -- 'CUSTOMER' | 'SUPPLIER'
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    "commercialName" VARCHAR(255),
+    "branchAddress" VARCHAR(255),
+    city VARCHAR(100),
+    "municipalityCode" VARCHAR(20),
+    phone VARCHAR(50),
+    "contactName" VARCHAR(150),
+    "billingEmail" VARCHAR(150),
+    "paymentTermCode" VARCHAR(50),
+    "paymentDays" INTEGER NOT NULL DEFAULT 0,
+    "creditLimit" NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    "accountId" INTEGER REFERENCES public."Account"(id),
+    "applyRetefuente" BOOLEAN NOT NULL DEFAULT true,
+    "applyReteica" BOOLEAN NOT NULL DEFAULT false,
+    "applyReteiva" BOOLEAN NOT NULL DEFAULT false,
+    "priceList" VARCHAR(50),
+    notes TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "UQ_ThirdPartySubdivision_tp_type_code" UNIQUE ("thirdPartyId", "subdivisionType", code)
+);
+CREATE INDEX IF NOT EXISTS "idx_tp_subdiv_tp" ON public."ThirdPartySubdivision"("thirdPartyId");
+CREATE INDEX IF NOT EXISTS "idx_tp_subdiv_type" ON public."ThirdPartySubdivision"("subdivisionType");
+
+-- Tabla de Consultas Recurrentes Guardadas
+CREATE TABLE IF NOT EXISTS public."SavedReportQuery" (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    description VARCHAR(255),
+    module VARCHAR(60) NOT NULL DEFAULT 'ACCOUNTING_QUERY',
+    "filtersJson" JSONB NOT NULL,
+    "createdById" INTEGER,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
 
 
 
@@ -1046,6 +1122,57 @@ ON CONFLICT ("code") DO UPDATE SET
     "updatedAt" = CURRENT_TIMESTAMP;
 
 
+-- --- SEMILLAS: 05_Catalog_Parameters_Seeds.sql ---
+-- ============================================================================
+-- KOREX_CONTABILIDAD - SEMILLAS DE PARAMETROS CONTABLES Y FISCALES (POSTGRESQL)
+-- Archivo: SQL/Data/05_Catalog_Parameters_Seeds.sql
+-- ============================================================================
+
+INSERT INTO public."AccountingCatalogParameter" (category, code, name, "dianCode", description, "sortOrder", "isSystem", "isActive")
+VALUES
+-- Tipos de Documento de Identidad (Anexo Técnico DIAN)
+('IDENTITY_DOCUMENT_TYPE', 'NIT', 'NIT - Número de Identificación Tributaria', '31', 'Persona Jurídica o Natural comerciante ante DIAN', 1, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'CC', 'Cédula de Ciudadanía', '13', 'Documento nacional de identidad colombiano', 2, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'CE', 'Cédula de Extranjería', '22', 'Documento de identificación para extranjeros residentes', 3, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'PASAPORTE', 'Pasaporte', '41', 'Pasaporte extranjero', 4, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'TI', 'Tarjeta de Identidad', '12', 'Menor de edad colombiano', 5, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'RC', 'Registro Civil', '11', 'Registro civil de nacimiento', 6, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'TE', 'Tarjeta de Extranjería', '21', 'Tarjeta de extranjería', 7, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'DIE', 'Documento de Identificación Extranjero', '42', 'Documento de identificación del exterior', 8, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'PEP', 'Permiso Especial de Permanencia', '47', 'Permiso especial de permanencia', 9, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'NIT_EXT', 'NIT de Otro País', '50', 'Identificación tributaria del exterior', 10, true, true),
+('IDENTITY_DOCUMENT_TYPE', 'NUIP', 'NUIP', '91', 'Número Único de Identificación Personal', 11, true, true),
+
+-- Regímenes Tributarios (Colombia / DIAN)
+('TAX_REGIME', 'RESPONSABLE_IVA', 'Responsable de IVA (Régimen Común)', '48', 'Responsable del impuesto sobre las ventas - IVA', 1, true, true),
+('TAX_REGIME', 'NO_RESPONSABLE_IVA', 'No Responsable de IVA (Simplificado)', '49', 'Persona natural no responsable de IVA', 2, true, true),
+('TAX_REGIME', 'REGIMEN_SIMPLE', 'Régimen Simple de Tributación (RST)', 'O-47', 'Contribuyente inscrito en el Régimen Simple de Tributación', 3, true, true),
+('TAX_REGIME', 'GRAN_CONTRIBUYENTE', 'Gran Contribuyente', 'O-13', 'Calificado como Gran Contribuyente por la DIAN', 4, true, true),
+('TAX_REGIME', 'REGIMEN_ESPECIAL', 'Régimen Tributario Especial (ESAL)', '04', 'Entidad sin ánimo de lucro / Régimen Especial', 5, true, true),
+
+-- Responsabilidades Fiscales DIAN (Casilla 53 RUT)
+('FISCAL_RESPONSIBILITY', 'O-13', 'Gran Contribuyente', 'O-13', 'Gran contribuyente', 1, true, true),
+('FISCAL_RESPONSIBILITY', 'O-15', 'Autorretenedor', 'O-15', 'Autorretenedor de renta', 2, true, true),
+('FISCAL_RESPONSIBILITY', 'O-23', 'Agente de Retención IVA', 'O-23', 'Agente de retención en el impuesto sobre las ventas', 3, true, true),
+('FISCAL_RESPONSIBILITY', 'O-47', 'Régimen Simple de Tributación', 'O-47', 'Régimen Simple de Tributación - SIMPLE', 4, true, true),
+('FISCAL_RESPONSIBILITY', 'R-99-PN', 'No Aplica - Otros', 'R-99-PN', 'No responsable / Otros regímenes', 5, true, true),
+
+-- Actividades Económicas CIIU (Principales)
+('CIIU_ACTIVITY', '4690', 'Comercio al por mayor no especializado', '4690', 'Comercio general al por mayor', 1, false, true),
+('CIIU_ACTIVITY', '6201', 'Actividades de desarrollo de sistemas informáticos', '6201', 'Desarrollo de software y consultoría TI', 2, false, true),
+('CIIU_ACTIVITY', '6920', 'Actividades de contabilidad, teneduría de libros y auditoría', '6920', 'Servicios contables y tributarios', 3, false, true),
+('CIIU_ACTIVITY', '7020', 'Actividades de consultoría de gestión', '7020', 'Consultoría empresarial', 4, false, true),
+('CIIU_ACTIVITY', '7911', 'Actividades de las agencias de viaje', '7911', 'Agencias de viajes', 5, false, true),
+
+-- Condiciones de Pago
+('PAYMENT_TERM', 'CONTADO', 'Contado (0 días)', '1', 'Pago inmediato contra entrega o factura', 1, true, true),
+('PAYMENT_TERM', 'CREDITO_15', 'Crédito 15 días', '2', 'Plazo de pago a 15 días calendario', 2, true, true),
+('PAYMENT_TERM', 'CREDITO_30', 'Crédito 30 días', '2', 'Plazo de pago a 30 días calendario', 3, true, true),
+('PAYMENT_TERM', 'CREDITO_60', 'Crédito 60 días', '2', 'Plazo de pago a 60 días calendario', 4, true, true),
+('PAYMENT_TERM', 'CREDITO_90', 'Crédito 90 días', '2', 'Plazo de pago a 90 días calendario', 5, true, true)
+ON CONFLICT (category, code) DO NOTHING;
+
+
 -- --- FUNCION: fnActivoFijoHistorialDepreciacion.sql ---
 -- ============================================================================
 -- KOREX_CONTABILIDAD - FUNCIÓN SQL: fnActivoFijoHistorialDepreciacion
@@ -1582,6 +1709,51 @@ BEGIN
       AND r.status IN ('POSTED', 'PARTIAL')
     GROUP BY t.id, t."documentNumber", t."fullName"
     ORDER BY "currentBalance" DESC;
+END;
+$$;
+
+
+-- --- FUNCION: fnCatalogParameterListar.sql ---
+-- ============================================================================
+-- KOREX_CONTABILIDAD - FUNCIONES SQL (POSTGRESQL)
+-- Archivo: SQL/Function/fnCatalogParameterListar.sql
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public."fnCatalogParameterListar"(
+    p_category VARCHAR DEFAULT NULL,
+    p_only_active BOOLEAN DEFAULT false
+)
+RETURNS TABLE (
+    id INT,
+    category VARCHAR,
+    code VARCHAR,
+    name VARCHAR,
+    "dianCode" VARCHAR,
+    description TEXT,
+    "extraJson" JSONB,
+    "sortOrder" INT,
+    "isSystem" BOOLEAN,
+    "isActive" BOOLEAN
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        p.id,
+        p.category,
+        p.code,
+        p.name,
+        p."dianCode",
+        p.description,
+        p."extraJson",
+        p."sortOrder",
+        p."isSystem",
+        p."isActive"
+    FROM public."AccountingCatalogParameter" p
+    WHERE (p_category IS NULL OR p.category = UPPER(p_category))
+      AND (NOT COALESCE(p_only_active, false) OR p."isActive" = true)
+    ORDER BY p.category ASC, p."sortOrder" ASC, p.name ASC;
 END;
 $$;
 
@@ -3652,6 +3824,75 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+-- --- FUNCION: fnThirdPartySubdivisionListar.sql ---
+-- ============================================================================
+-- KOREX_CONTABILIDAD - FUNCIONES SQL (POSTGRESQL)
+-- Archivo: SQL/Function/fnThirdPartySubdivisionListar.sql
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public."fnThirdPartySubdivisionListar"(
+    p_third_party_id INT DEFAULT NULL,
+    p_subdivision_type VARCHAR DEFAULT NULL
+)
+RETURNS TABLE (
+    id INT,
+    "thirdPartyId" INT,
+    "subdivisionType" VARCHAR,
+    code VARCHAR,
+    name VARCHAR,
+    "commercialName" VARCHAR,
+    "branchAddress" VARCHAR,
+    city VARCHAR,
+    "municipalityCode" VARCHAR,
+    phone VARCHAR,
+    "contactName" VARCHAR,
+    "billingEmail" VARCHAR,
+    "paymentTermCode" VARCHAR,
+    "paymentDays" INT,
+    "creditLimit" NUMERIC(18, 4),
+    "accountId" INT,
+    "applyRetefuente" BOOLEAN,
+    "applyReteica" BOOLEAN,
+    "applyReteiva" BOOLEAN,
+    "priceList" VARCHAR,
+    notes TEXT,
+    "isActive" BOOLEAN
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        s.id,
+        s."thirdPartyId",
+        s."subdivisionType",
+        s.code,
+        s.name,
+        s."commercialName",
+        s."branchAddress",
+        s.city,
+        s."municipalityCode",
+        s.phone,
+        s."contactName",
+        s."billingEmail",
+        s."paymentTermCode",
+        s."paymentDays",
+        s."creditLimit",
+        s."accountId",
+        s."applyRetefuente",
+        s."applyReteica",
+        s."applyReteiva",
+        s."priceList",
+        s.notes,
+        s."isActive"
+    FROM public."ThirdPartySubdivision" s
+    WHERE (p_third_party_id IS NULL OR s."thirdPartyId" = p_third_party_id)
+      AND (p_subdivision_type IS NULL OR s."subdivisionType" = UPPER(p_subdivision_type))
+    ORDER BY s."subdivisionType" ASC, s.code ASC;
+END;
+$$;
+
+
 -- --- PROCEDIMIENTO: spActivoFijoBajaRegistrar.sql ---
 -- ============================================================================
 -- KOREX_CONTABILIDAD - PROCEDIMIENTO ALMACENADO: spActivoFijoBajaRegistrar
@@ -4886,6 +5127,62 @@ BEGIN
         status = p_invoice_status,
         "updatedAt" = CURRENT_TIMESTAMP
     WHERE id = p_receivable_invoice_id;
+END;
+$$;
+
+
+-- --- PROCEDIMIENTO: spCatalogParameterGuardar.sql ---
+-- ============================================================================
+-- KOREX_CONTABILIDAD - PROCEDIMIENTOS ALMACENADOS (POSTGRESQL)
+-- Archivo: SQL/Procedure/spCatalogParameterGuardar.sql
+-- ============================================================================
+
+CREATE OR REPLACE PROCEDURE public."spCatalogParameterGuardar"(
+    IN p_id INT,
+    IN p_category VARCHAR,
+    IN p_code VARCHAR,
+    IN p_name VARCHAR,
+    IN p_dian_code VARCHAR DEFAULT NULL,
+    IN p_description TEXT DEFAULT NULL,
+    IN p_extra_json JSONB DEFAULT NULL,
+    IN p_sort_order INT DEFAULT 0,
+    IN p_is_active BOOLEAN DEFAULT true,
+    INOUT p_out_id INT DEFAULT NULL
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_id IS NULL OR p_id = 0 THEN
+        INSERT INTO public."AccountingCatalogParameter" (
+            category, code, name, "dianCode", description, "extraJson", "sortOrder", "isActive", "createdAt", "updatedAt"
+        ) VALUES (
+            UPPER(TRIM(p_category)), TRIM(p_code), TRIM(p_name), NULLIF(TRIM(p_dian_code), ''), p_description, p_extra_json,
+            COALESCE(p_sort_order, 0), COALESCE(p_is_active, true), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (category, code) DO UPDATE SET
+            name = EXCLUDED.name,
+            "dianCode" = EXCLUDED."dianCode",
+            description = EXCLUDED.description,
+            "extraJson" = EXCLUDED."extraJson",
+            "sortOrder" = EXCLUDED."sortOrder",
+            "isActive" = EXCLUDED."isActive",
+            "updatedAt" = CURRENT_TIMESTAMP
+        RETURNING id INTO p_out_id;
+    ELSE
+        UPDATE public."AccountingCatalogParameter"
+        SET
+            category = UPPER(TRIM(p_category)),
+            code = TRIM(p_code),
+            name = TRIM(p_name),
+            "dianCode" = NULLIF(TRIM(p_dian_code), ''),
+            description = p_description,
+            "extraJson" = p_extra_json,
+            "sortOrder" = COALESCE(p_sort_order, 0),
+            "isActive" = COALESCE(p_is_active, "isActive"),
+            "updatedAt" = CURRENT_TIMESTAMP
+        WHERE id = p_id;
+        p_out_id := p_id;
+    END IF;
 END;
 $$;
 
@@ -7194,6 +7491,8 @@ $$;
 DO $$
 BEGIN
     DROP PROCEDURE IF EXISTS public."spThirdPartyGuardar"(INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, VARCHAR, VARCHAR, BOOLEAN);
+    DROP PROCEDURE IF EXISTS public."spThirdPartyGuardar"(INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, VARCHAR, VARCHAR, BOOLEAN);
+    DROP PROCEDURE IF EXISTS public."spThirdPartyGuardar"(INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, VARCHAR, VARCHAR, BOOLEAN, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, INT);
 END $$;
 
 CREATE OR REPLACE PROCEDURE public."spThirdPartyGuardar"(
@@ -7220,14 +7519,24 @@ CREATE OR REPLACE PROCEDURE public."spThirdPartyGuardar"(
     IN p_is_other BOOLEAN,
     IN p_tax_regime VARCHAR,
     IN p_fiscal_resp VARCHAR,
-    IN p_is_active BOOLEAN
+    IN p_is_active BOOLEAN,
+    IN p_trade_name VARCHAR DEFAULT NULL,
+    IN p_billing_email VARCHAR DEFAULT NULL,
+    IN p_postal_code VARCHAR DEFAULT NULL,
+    IN p_municipality_code VARCHAR DEFAULT NULL,
+    IN p_department_code VARCHAR DEFAULT NULL,
+    IN p_country_code VARCHAR DEFAULT 'CO',
+    IN p_ciiu_code VARCHAR DEFAULT NULL,
+    IN p_mercantile_registration VARCHAR DEFAULT NULL,
+    IN p_mobile_phone VARCHAR DEFAULT NULL,
+    IN p_taxpayer_type VARCHAR DEFAULT '1',
+    INOUT p_out_id INT DEFAULT NULL
 )
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_full_name VARCHAR;
 BEGIN
-    -- Consolidación de nombre completo
     IF UPPER(p_person_type) = 'JURIDICA' OR (p_business_name IS NOT NULL AND TRIM(p_business_name) <> '') THEN
         v_full_name := TRIM(p_business_name);
     ELSE
@@ -7245,18 +7554,25 @@ BEGIN
             "firstName", "secondName", "firstLastName", "secondLastName",
             "fullName", "personType", address, city, state, country, phone, email,
             "isCustomer", "isSupplier", "isEmployee", "isPartner", "isOther",
-            "taxRegime", "fiscalResponsibilities", "isActive", "createdAt", "updatedAt"
+            "taxRegime", "fiscalResponsibilities", "isActive",
+            "tradeName", "billingEmail", "postalCode", "municipalityCode", "departmentCode",
+            "countryCode", "ciiuCode", "mercantileRegistration", "mobilePhone", "taxpayerType",
+            "createdAt", "updatedAt"
         ) VALUES (
             COALESCE(p_document_type, 'NIT'), TRIM(p_document_number), p_verification_digit, p_business_name,
             p_first_name, p_second_name, p_first_last_name, p_second_last_name,
             v_full_name, COALESCE(p_person_type, 'JURIDICA'), p_address, p_city, p_state, COALESCE(p_country, 'Colombia'), p_phone, p_email,
             COALESCE(p_is_customer, false), COALESCE(p_is_supplier, false), COALESCE(p_is_employee, false),
             COALESCE(p_is_partner, false), COALESCE(p_is_other, false),
-            p_tax_regime, p_fiscal_resp, COALESCE(p_is_active, true), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        );
+            p_tax_regime, p_fiscal_resp, COALESCE(p_is_active, true),
+            p_trade_name, COALESCE(NULLIF(TRIM(p_billing_email), ''), p_email), p_postal_code, p_municipality_code, p_department_code,
+            COALESCE(NULLIF(TRIM(p_country_code), ''), 'CO'), p_ciiu_code, p_mercantile_registration, p_mobile_phone, COALESCE(NULLIF(TRIM(p_taxpayer_type), ''), '1'),
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        RETURNING id INTO p_out_id;
     ELSE
         UPDATE public."ThirdParty"
-        SET 
+        SET
             "documentType" = COALESCE(p_document_type, 'NIT'),
             "documentNumber" = TRIM(p_document_number),
             "verificationDigit" = p_verification_digit,
@@ -7281,9 +7597,157 @@ BEGIN
             "taxRegime" = p_tax_regime,
             "fiscalResponsibilities" = p_fiscal_resp,
             "isActive" = COALESCE(p_is_active, "isActive"),
+            "tradeName" = p_trade_name,
+            "billingEmail" = COALESCE(NULLIF(TRIM(p_billing_email), ''), p_email),
+            "postalCode" = p_postal_code,
+            "municipalityCode" = p_municipality_code,
+            "departmentCode" = p_department_code,
+            "countryCode" = COALESCE(NULLIF(TRIM(p_country_code), ''), 'CO'),
+            "ciiuCode" = p_ciiu_code,
+            "mercantileRegistration" = p_mercantile_registration,
+            "mobilePhone" = p_mobile_phone,
+            "taxpayerType" = COALESCE(NULLIF(TRIM(p_taxpayer_type), ''), '1'),
             "updatedAt" = CURRENT_TIMESTAMP
         WHERE id = p_id;
+        p_out_id := p_id;
     END IF;
+END;
+$$;
+
+
+-- --- PROCEDIMIENTO: spThirdPartySubdivisionEliminar.sql ---
+-- ============================================================================
+-- KOREX_CONTABILIDAD - PROCEDIMIENTOS ALMACENADOS (POSTGRESQL)
+-- Archivo: SQL/Procedure/spThirdPartySubdivisionEliminar.sql
+-- ============================================================================
+
+CREATE OR REPLACE PROCEDURE public."spThirdPartySubdivisionEliminar"(
+    IN p_id INT
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_tp_id INT;
+BEGIN
+    SELECT "thirdPartyId" INTO v_tp_id FROM public."ThirdPartySubdivision" WHERE id = p_id;
+    DELETE FROM public."ThirdPartySubdivision" WHERE id = p_id;
+
+    IF v_tp_id IS NOT NULL THEN
+        UPDATE public."ThirdParty"
+        SET
+            "isCustomer" = EXISTS (SELECT 1 FROM public."ThirdPartySubdivision" s WHERE s."thirdPartyId" = v_tp_id AND s."subdivisionType" = 'CUSTOMER' AND s."isActive" = true),
+            "isSupplier" = EXISTS (SELECT 1 FROM public."ThirdPartySubdivision" s WHERE s."thirdPartyId" = v_tp_id AND s."subdivisionType" = 'SUPPLIER' AND s."isActive" = true),
+            "updatedAt" = CURRENT_TIMESTAMP
+        WHERE id = v_tp_id;
+    END IF;
+END;
+$$;
+
+
+-- --- PROCEDIMIENTO: spThirdPartySubdivisionGuardar.sql ---
+-- ============================================================================
+-- KOREX_CONTABILIDAD - PROCEDIMIENTOS ALMACENADOS (POSTGRESQL)
+-- Archivo: SQL/Procedure/spThirdPartySubdivisionGuardar.sql
+-- ============================================================================
+
+CREATE OR REPLACE PROCEDURE public."spThirdPartySubdivisionGuardar"(
+    IN p_id INT,
+    IN p_third_party_id INT,
+    IN p_subdivision_type VARCHAR,
+    IN p_code VARCHAR,
+    IN p_name VARCHAR,
+    IN p_commercial_name VARCHAR DEFAULT NULL,
+    IN p_branch_address VARCHAR DEFAULT NULL,
+    IN p_city VARCHAR DEFAULT NULL,
+    IN p_municipality_code VARCHAR DEFAULT NULL,
+    IN p_phone VARCHAR DEFAULT NULL,
+    IN p_contact_name VARCHAR DEFAULT NULL,
+    IN p_billing_email VARCHAR DEFAULT NULL,
+    IN p_payment_term_code VARCHAR DEFAULT NULL,
+    IN p_payment_days INT DEFAULT 0,
+    IN p_credit_limit NUMERIC(18, 4) DEFAULT 0,
+    IN p_account_id INT DEFAULT NULL,
+    IN p_apply_retefuente BOOLEAN DEFAULT true,
+    IN p_apply_reteica BOOLEAN DEFAULT false,
+    IN p_apply_reteiva BOOLEAN DEFAULT false,
+    IN p_price_list VARCHAR DEFAULT NULL,
+    IN p_notes TEXT DEFAULT NULL,
+    IN p_is_active BOOLEAN DEFAULT true,
+    INOUT p_out_id INT DEFAULT NULL
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_id IS NULL OR p_id = 0 THEN
+        INSERT INTO public."ThirdPartySubdivision" (
+            "thirdPartyId", "subdivisionType", code, name, "commercialName",
+            "branchAddress", city, "municipalityCode", phone, "contactName",
+            "billingEmail", "paymentTermCode", "paymentDays", "creditLimit", "accountId",
+            "applyRetefuente", "applyReteica", "applyReteiva", "priceList", notes,
+            "isActive", "createdAt", "updatedAt"
+        ) VALUES (
+            p_third_party_id, UPPER(TRIM(p_subdivision_type)), TRIM(p_code), TRIM(p_name), p_commercial_name,
+            p_branch_address, p_city, p_municipality_code, p_phone, p_contact_name,
+            p_billing_email, p_payment_term_code, COALESCE(p_payment_days, 0), COALESCE(p_credit_limit, 0), p_account_id,
+            COALESCE(p_apply_retefuente, true), COALESCE(p_apply_reteica, false), COALESCE(p_apply_reteiva, false), p_price_list, p_notes,
+            COALESCE(p_is_active, true), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("thirdPartyId", "subdivisionType", code) DO UPDATE SET
+            name = EXCLUDED.name,
+            "commercialName" = EXCLUDED."commercialName",
+            "branchAddress" = EXCLUDED."branchAddress",
+            city = EXCLUDED.city,
+            "municipalityCode" = EXCLUDED."municipalityCode",
+            phone = EXCLUDED.phone,
+            "contactName" = EXCLUDED."contactName",
+            "billingEmail" = EXCLUDED."billingEmail",
+            "paymentTermCode" = EXCLUDED."paymentTermCode",
+            "paymentDays" = EXCLUDED."paymentDays",
+            "creditLimit" = EXCLUDED."creditLimit",
+            "accountId" = EXCLUDED."accountId",
+            "applyRetefuente" = EXCLUDED."applyRetefuente",
+            "applyReteica" = EXCLUDED."applyReteica",
+            "applyReteiva" = EXCLUDED."applyReteiva",
+            "priceList" = EXCLUDED."priceList",
+            notes = EXCLUDED.notes,
+            "isActive" = EXCLUDED."isActive",
+            "updatedAt" = CURRENT_TIMESTAMP
+        RETURNING id INTO p_out_id;
+    ELSE
+        UPDATE public."ThirdPartySubdivision"
+        SET
+            "subdivisionType" = UPPER(TRIM(p_subdivision_type)),
+            code = TRIM(p_code),
+            name = TRIM(p_name),
+            "commercialName" = p_commercial_name,
+            "branchAddress" = p_branch_address,
+            city = p_city,
+            "municipalityCode" = p_municipality_code,
+            phone = p_phone,
+            "contactName" = p_contact_name,
+            "billingEmail" = p_billing_email,
+            "paymentTermCode" = p_payment_term_code,
+            "paymentDays" = COALESCE(p_payment_days, 0),
+            "creditLimit" = COALESCE(p_credit_limit, 0),
+            "accountId" = p_account_id,
+            "applyRetefuente" = COALESCE(p_apply_retefuente, true),
+            "applyReteica" = COALESCE(p_apply_reteica, false),
+            "applyReteiva" = COALESCE(p_apply_reteiva, false),
+            "priceList" = p_price_list,
+            notes = p_notes,
+            "isActive" = COALESCE(p_is_active, "isActive"),
+            "updatedAt" = CURRENT_TIMESTAMP
+        WHERE id = p_id;
+        p_out_id := p_id;
+    END IF;
+
+    -- Sincronizar flags de cabecera en ThirdParty
+    UPDATE public."ThirdParty"
+    SET
+        "isCustomer" = EXISTS (SELECT 1 FROM public."ThirdPartySubdivision" s WHERE s."thirdPartyId" = p_third_party_id AND s."subdivisionType" = 'CUSTOMER' AND s."isActive" = true),
+        "isSupplier" = EXISTS (SELECT 1 FROM public."ThirdPartySubdivision" s WHERE s."thirdPartyId" = p_third_party_id AND s."subdivisionType" = 'SUPPLIER' AND s."isActive" = true),
+        "updatedAt" = CURRENT_TIMESTAMP
+    WHERE id = p_third_party_id;
 END;
 $$;
 

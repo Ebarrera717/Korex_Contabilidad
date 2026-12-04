@@ -150,3 +150,10 @@ export async function recordTraceEvent(params: TraceEventParams): Promise<string
         return code;
     }
 }
+
+export async function logTraceability(
+    params: Omit<TraceEventParams, 'eventType'> & { eventType: string }
+): Promise<string> {
+    return recordTraceEvent(params as TraceEventParams);
+}
+

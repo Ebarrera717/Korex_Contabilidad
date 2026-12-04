@@ -41,4 +41,4 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\iniciar-next.bat"; Tasks: d
 [Run]
 Filename: "{app}\node.exe"; Parameters: "{app}\deploy\gen_schema_json.js"; StatusMsg: "Configurando esquemas de base de datos SQL Server..."; Flags: runhidden
 Filename: "{app}\node.exe"; Parameters: "{app}\deploy\service_installer.js install"; StatusMsg: "Instalando servicio de Windows..."; Flags: runhidden
-Filename: "http://localhost:3002"; Flags: shellexec runasoriginaluser postinstall nowait; Description: "Abrir Korex_Contabilidad (SQL Server) en el navegador"
+Filename: "http://localhost:3003"; Flags: shellexec runasoriginaluser postinstall nowait; Description: "Abrir Korex_Contabilidad (SQL Server) en el navegador"

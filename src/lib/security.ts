@@ -75,3 +75,7 @@ export function decryptUrlPasswords(connectionUrl: string, customSecret?: string
         return decryptPassword(match, customSecret);
     });
 }
+
+export const encrypt = encryptPassword;
+export const decrypt = decryptPassword;
+

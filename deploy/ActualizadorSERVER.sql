@@ -1,6 +1,6 @@
 -- ============================================================================
 -- KOREX_CONTABILIDAD - SCRIPT CONSOLIDADO DE ACTUALIZACION (SQL SERVER)
--- GENERADO AUTOMATICAMENTE: 2026-09-29T19:22:54.499Z
+-- GENERADO AUTOMATICAMENTE: 2026-12-04T17:59:01.109Z
 -- ============================================================================
 
 -- --- OBJETO T-SQL: 01_Accounting_Masters_Tables.sql ---
@@ -58,12 +58,30 @@ BEGIN
         [passwordHash] NVARCHAR(255) NOT NULL,
         [roleId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[Role]([id]),
         [companyId] INT NULL FOREIGN KEY REFERENCES [dbo].[Company]([id]),
-        [resetPasswordToken] NVARCHAR(255) NULL UNIQUE,
+        [resetPasswordToken] NVARCHAR(255) NULL,
         [resetPasswordExpires] DATETIME2 NULL,
         [isActive] BIT NOT NULL CONSTRAINT DF_User_isActive DEFAULT 1,
         [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_User_createdAt DEFAULT GETDATE(),
         [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_User_updatedAt DEFAULT GETDATE()
     );
+END;
+
+-- Reemplazar UNIQUE sobre resetPasswordToken (que en SQL Server solo permite un NULL) por índice único filtrado
+DECLARE @uqResetName NVARCHAR(256);
+SELECT @uqResetName = kc.name
+FROM sys.key_constraints kc
+INNER JOIN sys.index_columns ic ON kc.parent_object_id = ic.object_id AND kc.unique_index_id = ic.index_id
+INNER JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+WHERE kc.parent_object_id = OBJECT_ID(N'[dbo].[User]')
+  AND kc.type = 'UQ'
+  AND c.name = 'resetPasswordToken';
+IF @uqResetName IS NOT NULL
+BEGIN
+    EXEC(N'ALTER TABLE [dbo].[User] DROP CONSTRAINT [' + @uqResetName + ']');
+END;
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE object_id = OBJECT_ID(N'[dbo].[User]') AND name = N'UQ_User_resetPasswordToken')
+BEGIN
+    CREATE UNIQUE NONCLUSTERED INDEX [UQ_User_resetPasswordToken] ON [dbo].[User]([resetPasswordToken]) WHERE [resetPasswordToken] IS NOT NULL;
 END;
 
 IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[Account]') AND type in (N'U'))
@@ -280,6 +298,160 @@ BEGIN
     CREATE NONCLUSTERED INDEX [IX_Traceability_module] ON [dbo].[TraceabilityLog]([module]);
 END;
 
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[JournalEntry]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[JournalEntry] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [companyId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[Company]([id]),
+        [documentTypeId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[DocumentType]([id]),
+        [consecutiveNumber] INT NOT NULL CONSTRAINT DF_JE_consNum DEFAULT 1,
+        [consecutive] INT NOT NULL CONSTRAINT DF_JE_cons DEFAULT 1,
+        [entryNumber] NVARCHAR(50) NULL,
+        [entryDate] DATETIME2 NOT NULL,
+        [thirdPartyId] INT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]),
+        [concept] NVARCHAR(255) NOT NULL,
+        [observation] NVARCHAR(MAX) NULL,
+        [totalDebit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JE_debit DEFAULT 0,
+        [totalCredit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JE_credit DEFAULT 0,
+        [status] NVARCHAR(20) NOT NULL CONSTRAINT DF_JE_status DEFAULT 'DRAFT',
+        [createdById] INT NOT NULL,
+        [postedAt] DATETIME2 NULL,
+        [annulledAt] DATETIME2 NULL,
+        [annulmentReason] NVARCHAR(MAX) NULL,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_JE_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_JE_updatedAt DEFAULT GETDATE()
+    );
+    CREATE NONCLUSTERED INDEX [IX_JournalEntry_date] ON [dbo].[JournalEntry]([entryDate]);
+    CREATE NONCLUSTERED INDEX [IX_JournalEntry_status] ON [dbo].[JournalEntry]([status]);
+    CREATE NONCLUSTERED INDEX [IX_JournalEntry_doc] ON [dbo].[JournalEntry]([documentTypeId], [consecutiveNumber]);
+END;
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[JournalEntryLine]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[JournalEntryLine] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [journalEntryId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[JournalEntry]([id]) ON DELETE CASCADE,
+        [lineNumber] INT NOT NULL CONSTRAINT DF_JEL_lineNum DEFAULT 1,
+        [accountId] INT NOT NULL,
+        [thirdPartyId] INT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]),
+        [costCenterId] INT NULL FOREIGN KEY REFERENCES [dbo].[CostCenter]([id]),
+        [debit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEL_debit DEFAULT 0,
+        [credit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEL_credit DEFAULT 0,
+        [baseAmount] DECIMAL(18, 4) NULL CONSTRAINT DF_JEL_base DEFAULT 0,
+        [description] NVARCHAR(255) NULL,
+        [documentReference] NVARCHAR(100) NULL,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_JEL_createdAt DEFAULT GETDATE()
+    );
+    CREATE NONCLUSTERED INDEX [IX_JournalLine_entry] ON [dbo].[JournalEntryLine]([journalEntryId]);
+    CREATE NONCLUSTERED INDEX [IX_JournalLine_account] ON [dbo].[JournalEntryLine]([accountId]);
+    CREATE NONCLUSTERED INDEX [IX_JournalLine_third] ON [dbo].[JournalEntryLine]([thirdPartyId]);
+END;
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[JournalEntryItem]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[JournalEntryItem] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [journalEntryId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[JournalEntry]([id]) ON DELETE CASCADE,
+        [accountId] INT NOT NULL,
+        [thirdPartyId] INT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]),
+        [costCenterId] INT NULL FOREIGN KEY REFERENCES [dbo].[CostCenter]([id]),
+        [debit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEI_debit DEFAULT 0,
+        [credit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_JEI_credit DEFAULT 0,
+        [baseAmount] DECIMAL(18, 4) NULL CONSTRAINT DF_JEI_base DEFAULT 0,
+        [description] NVARCHAR(255) NULL,
+        [documentReference] NVARCHAR(100) NULL,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_JEI_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_JEI_updatedAt DEFAULT GETDATE()
+    );
+END;
+
+-- Extensiones de Terceros para Facturación Electrónica e Informes Fiscales (Colombia / DIAN)
+IF COL_LENGTH('dbo.ThirdParty', 'tradeName') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [tradeName] NVARCHAR(255) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'billingEmail') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [billingEmail] NVARCHAR(150) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'postalCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [postalCode] NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'municipalityCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [municipalityCode] NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'departmentCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [departmentCode] NVARCHAR(10) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'countryCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [countryCode] NVARCHAR(10) NOT NULL CONSTRAINT DF_TP_countryCode DEFAULT 'CO';
+IF COL_LENGTH('dbo.ThirdParty', 'ciiuCode') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [ciiuCode] NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'mercantileRegistration') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [mercantileRegistration] NVARCHAR(50) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'mobilePhone') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [mobilePhone] NVARCHAR(50) NULL;
+IF COL_LENGTH('dbo.ThirdParty', 'taxpayerType') IS NULL ALTER TABLE [dbo].[ThirdParty] ADD [taxpayerType] NVARCHAR(10) NOT NULL CONSTRAINT DF_TP_taxpayerType DEFAULT '1';
+
+-- Tabla Universal de Parámetros Contables y Fiscales (Skill: catalog-parameters-crud)
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[AccountingCatalogParameter]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[AccountingCatalogParameter] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [category] NVARCHAR(80) NOT NULL,
+        [code] NVARCHAR(60) NOT NULL,
+        [name] NVARCHAR(255) NOT NULL,
+        [dianCode] NVARCHAR(40) NULL,
+        [description] NVARCHAR(MAX) NULL,
+        [extraJson] NVARCHAR(MAX) NULL,
+        [sortOrder] INT NOT NULL CONSTRAINT DF_ACP_sort DEFAULT 0,
+        [isSystem] BIT NOT NULL CONSTRAINT DF_ACP_sys DEFAULT 0,
+        [isActive] BIT NOT NULL CONSTRAINT DF_ACP_active DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_ACP_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_ACP_updatedAt DEFAULT GETDATE(),
+        CONSTRAINT [UQ_AccountingCatalogParameter_cat_code] UNIQUE ([category], [code])
+    );
+    CREATE NONCLUSTERED INDEX [IX_CatalogParam_category] ON [dbo].[AccountingCatalogParameter]([category]);
+END;
+
+-- Tabla de Subdivisiones de Tercero (Clientes y Proveedores múltiples por Tercero)
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[ThirdPartySubdivision]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[ThirdPartySubdivision] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [thirdPartyId] INT NOT NULL FOREIGN KEY REFERENCES [dbo].[ThirdParty]([id]) ON DELETE CASCADE,
+        [subdivisionType] NVARCHAR(20) NOT NULL, -- 'CUSTOMER' | 'SUPPLIER'
+        [code] NVARCHAR(50) NOT NULL,
+        [name] NVARCHAR(255) NOT NULL,
+        [commercialName] NVARCHAR(255) NULL,
+        [branchAddress] NVARCHAR(255) NULL,
+        [city] NVARCHAR(100) NULL,
+        [municipalityCode] NVARCHAR(20) NULL,
+        [phone] NVARCHAR(50) NULL,
+        [contactName] NVARCHAR(150) NULL,
+        [billingEmail] NVARCHAR(150) NULL,
+        [paymentTermCode] NVARCHAR(50) NULL,
+        [paymentDays] INT NOT NULL CONSTRAINT DF_TPS_payDays DEFAULT 0,
+        [creditLimit] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_TPS_creditLimit DEFAULT 0,
+        [accountId] INT NULL FOREIGN KEY REFERENCES [dbo].[Account]([id]),
+        [applyRetefuente] BIT NOT NULL CONSTRAINT DF_TPS_retefuente DEFAULT 1,
+        [applyReteica] BIT NOT NULL CONSTRAINT DF_TPS_reteica DEFAULT 0,
+        [applyReteiva] BIT NOT NULL CONSTRAINT DF_TPS_reteiva DEFAULT 0,
+        [priceList] NVARCHAR(50) NULL,
+        [notes] NVARCHAR(MAX) NULL,
+        [isActive] BIT NOT NULL CONSTRAINT DF_TPS_isActive DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_TPS_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_TPS_updatedAt DEFAULT GETDATE(),
+        CONSTRAINT [UQ_ThirdPartySubdivision_tp_type_code] UNIQUE ([thirdPartyId], [subdivisionType], [code])
+    );
+    CREATE NONCLUSTERED INDEX [IX_TPSubdiv_tp] ON [dbo].[ThirdPartySubdivision]([thirdPartyId]);
+    CREATE NONCLUSTERED INDEX [IX_TPSubdiv_type] ON [dbo].[ThirdPartySubdivision]([subdivisionType]);
+END;
+
+-- Tabla de Consultas Recurrentes Guardadas
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SavedReportQuery]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[SavedReportQuery] (
+        [id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [name] NVARCHAR(150) NOT NULL,
+        [description] NVARCHAR(255) NULL,
+        [module] NVARCHAR(60) NOT NULL CONSTRAINT DF_SRQ_mod DEFAULT 'ACCOUNTING_QUERY',
+        [filtersJson] NVARCHAR(MAX) NOT NULL,
+        [createdById] INT NULL,
+        [isActive] BIT NOT NULL CONSTRAINT DF_SRQ_active DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_SRQ_createdAt DEFAULT GETDATE(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_SRQ_updatedAt DEFAULT GETDATE()
+    );
+END;
+
+
+
+
+GO
 
 -- --- OBJETO T-SQL: 02_Accounting_Seeds.sql ---
 -- ============================================================================
@@ -391,6 +563,60 @@ IF NOT EXISTS (SELECT 1 FROM [dbo].[Bank] WHERE [code] = '051')
     INSERT INTO [dbo].[Bank] ([id], [code], [name], [nit], [isActive]) VALUES (3, '051', 'DAVIVIENDA S.A.', '860034313-7', 1);
 SET IDENTITY_INSERT [dbo].[Bank] OFF;
 
+-- 7. Semillas de Parámetros Contables y Fiscales (Colombia / DIAN)
+DECLARE @CatalogSeeds TABLE (
+    [category] NVARCHAR(80),
+    [code] NVARCHAR(60),
+    [name] NVARCHAR(255),
+    [dianCode] NVARCHAR(40),
+    [description] NVARCHAR(MAX),
+    [sortOrder] INT,
+    [isSystem] BIT
+);
+
+INSERT INTO @CatalogSeeds ([category], [code], [name], [dianCode], [description], [sortOrder], [isSystem]) VALUES
+('IDENTITY_DOCUMENT_TYPE', 'NIT', 'NIT - Número de Identificación Tributaria', '31', 'Persona Jurídica o Natural comerciante ante DIAN', 1, 1),
+('IDENTITY_DOCUMENT_TYPE', 'CC', 'Cédula de Ciudadanía', '13', 'Documento nacional de identidad colombiano', 2, 1),
+('IDENTITY_DOCUMENT_TYPE', 'CE', 'Cédula de Extranjería', '22', 'Documento de identificación para extranjeros residentes', 3, 1),
+('IDENTITY_DOCUMENT_TYPE', 'PASAPORTE', 'Pasaporte', '41', 'Pasaporte extranjero', 4, 1),
+('IDENTITY_DOCUMENT_TYPE', 'TI', 'Tarjeta de Identidad', '12', 'Menor de edad colombiano', 5, 1),
+('IDENTITY_DOCUMENT_TYPE', 'RC', 'Registro Civil', '11', 'Registro civil de nacimiento', 6, 1),
+('IDENTITY_DOCUMENT_TYPE', 'TE', 'Tarjeta de Extranjería', '21', 'Tarjeta de extranjería', 7, 1),
+('IDENTITY_DOCUMENT_TYPE', 'DIE', 'Documento de Identificación Extranjero', '42', 'Documento de identificación del exterior', 8, 1),
+('IDENTITY_DOCUMENT_TYPE', 'PEP', 'Permiso Especial de Permanencia', '47', 'Permiso especial de permanencia', 9, 1),
+('IDENTITY_DOCUMENT_TYPE', 'NIT_EXT', 'NIT de Otro País', '50', 'Identificación tributaria del exterior', 10, 1),
+('IDENTITY_DOCUMENT_TYPE', 'NUIP', 'NUIP', '91', 'Número Único de Identificación Personal', 11, 1),
+('TAX_REGIME', 'RESPONSABLE_IVA', 'Responsable de IVA (Régimen Común)', '48', 'Responsable del impuesto sobre las ventas - IVA', 1, 1),
+('TAX_REGIME', 'NO_RESPONSABLE_IVA', 'No Responsable de IVA (Simplificado)', '49', 'Persona natural no responsable de IVA', 2, 1),
+('TAX_REGIME', 'REGIMEN_SIMPLE', 'Régimen Simple de Tributación (RST)', 'O-47', 'Contribuyente inscrito en el Régimen Simple de Tributación', 3, 1),
+('TAX_REGIME', 'GRAN_CONTRIBUYENTE', 'Gran Contribuyente', 'O-13', 'Calificado como Gran Contribuyente por la DIAN', 4, 1),
+('TAX_REGIME', 'REGIMEN_ESPECIAL', 'Régimen Tributario Especial (ESAL)', '04', 'Entidad sin ánimo de lucro / Régimen Especial', 5, 1),
+('FISCAL_RESPONSIBILITY', 'O-13', 'Gran Contribuyente', 'O-13', 'Gran contribuyente', 1, 1),
+('FISCAL_RESPONSIBILITY', 'O-15', 'Autorretenedor', 'O-15', 'Autorretenedor de renta', 2, 1),
+('FISCAL_RESPONSIBILITY', 'O-23', 'Agente de Retención IVA', 'O-23', 'Agente de retención en el impuesto sobre las ventas', 3, 1),
+('FISCAL_RESPONSIBILITY', 'O-47', 'Régimen Simple de Tributación', 'O-47', 'Régimen Simple de Tributación - SIMPLE', 4, 1),
+('FISCAL_RESPONSIBILITY', 'R-99-PN', 'No Aplica - Otros', 'R-99-PN', 'No responsable / Otros regímenes', 5, 1),
+('CIIU_ACTIVITY', '4690', 'Comercio al por mayor no especializado', '4690', 'Comercio general al por mayor', 1, 0),
+('CIIU_ACTIVITY', '6201', 'Actividades de desarrollo de sistemas informáticos', '6201', 'Desarrollo de software y consultoría TI', 2, 0),
+('CIIU_ACTIVITY', '6920', 'Actividades de contabilidad, teneduría de libros y auditoría', '6920', 'Servicios contables y tributarios', 3, 0),
+('CIIU_ACTIVITY', '7020', 'Actividades de consultoría de gestión', '7020', 'Consultoría empresarial', 4, 0),
+('CIIU_ACTIVITY', '7911', 'Actividades de las agencias de viaje', '7911', 'Agencias de viajes', 5, 0),
+('PAYMENT_TERM', 'CONTADO', 'Contado (0 días)', '1', 'Pago inmediato contra entrega o factura', 1, 1),
+('PAYMENT_TERM', 'CREDITO_15', 'Crédito 15 días', '2', 'Plazo de pago a 15 días calendario', 2, 1),
+('PAYMENT_TERM', 'CREDITO_30', 'Crédito 30 días', '2', 'Plazo de pago a 30 días calendario', 3, 1),
+('PAYMENT_TERM', 'CREDITO_60', 'Crédito 60 días', '2', 'Plazo de pago a 60 días calendario', 4, 1),
+('PAYMENT_TERM', 'CREDITO_90', 'Crédito 90 días', '2', 'Plazo de pago a 90 días calendario', 5, 1);
+
+INSERT INTO [dbo].[AccountingCatalogParameter] ([category], [code], [name], [dianCode], [description], [sortOrder], [isSystem], [isActive])
+SELECT s.[category], s.[code], s.[name], s.[dianCode], s.[description], s.[sortOrder], s.[isSystem], 1
+FROM @CatalogSeeds s
+WHERE NOT EXISTS (
+    SELECT 1 FROM [dbo].[AccountingCatalogParameter] p
+    WHERE p.[category] = s.[category] AND p.[code] = s.[code]
+);
+
+
+GO
 
 -- --- OBJETO T-SQL: 03_Functions_And_SPs.sql ---
 -- ============================================================================
@@ -551,7 +777,18 @@ CREATE OR ALTER PROCEDURE [dbo].[spThirdPartyGuardar]
     @p_is_other BIT = 0,
     @p_tax_regime NVARCHAR(100) = NULL,
     @p_fiscal_resp NVARCHAR(255) = NULL,
-    @p_is_active BIT = 1
+    @p_is_active BIT = 1,
+    @p_trade_name NVARCHAR(255) = NULL,
+    @p_billing_email NVARCHAR(150) = NULL,
+    @p_postal_code NVARCHAR(20) = NULL,
+    @p_municipality_code NVARCHAR(20) = NULL,
+    @p_department_code NVARCHAR(10) = NULL,
+    @p_country_code NVARCHAR(10) = 'CO',
+    @p_ciiu_code NVARCHAR(20) = NULL,
+    @p_mercantile_registration NVARCHAR(50) = NULL,
+    @p_mobile_phone NVARCHAR(50) = NULL,
+    @p_taxpayer_type NVARCHAR(10) = '1',
+    @p_out_id INT = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -573,15 +810,22 @@ BEGIN
             [firstName], [secondName], [firstLastName], [secondLastName],
             [fullName], [personType], [address], [city], [state], [country], [phone], [email],
             [isCustomer], [isSupplier], [isEmployee], [isPartner], [isOther],
-            [taxRegime], [fiscalResponsibilities], [isActive], [createdAt], [updatedAt]
+            [taxRegime], [fiscalResponsibilities], [isActive],
+            [tradeName], [billingEmail], [postalCode], [municipalityCode], [departmentCode],
+            [countryCode], [ciiuCode], [mercantileRegistration], [mobilePhone], [taxpayerType],
+            [createdAt], [updatedAt]
         ) VALUES (
             ISNULL(@p_document_type, 'NIT'), RTRIM(LTRIM(@p_document_number)), @p_verification_digit, @p_business_name,
             @p_first_name, @p_second_name, @p_first_last_name, @p_second_last_name,
             @v_full_name, ISNULL(@p_person_type, 'JURIDICA'), @p_address, @p_city, @p_state, ISNULL(@p_country, 'Colombia'), @p_phone, @p_email,
             ISNULL(@p_is_customer, 0), ISNULL(@p_is_supplier, 0), ISNULL(@p_is_employee, 0),
             ISNULL(@p_is_partner, 0), ISNULL(@p_is_other, 0),
-            @p_tax_regime, @p_fiscal_resp, ISNULL(@p_is_active, 1), GETDATE(), GETDATE()
+            @p_tax_regime, @p_fiscal_resp, ISNULL(@p_is_active, 1),
+            @p_trade_name, COALESCE(NULLIF(RTRIM(LTRIM(@p_billing_email)), ''), @p_email), @p_postal_code, @p_municipality_code, @p_department_code,
+            ISNULL(NULLIF(RTRIM(LTRIM(@p_country_code)), ''), 'CO'), @p_ciiu_code, @p_mercantile_registration, @p_mobile_phone, ISNULL(NULLIF(RTRIM(LTRIM(@p_taxpayer_type)), ''), '1'),
+            GETDATE(), GETDATE()
         );
+        SET @p_out_id = SCOPE_IDENTITY();
     END
     ELSE
     BEGIN
@@ -611,8 +855,185 @@ BEGIN
             [taxRegime] = @p_tax_regime,
             [fiscalResponsibilities] = @p_fiscal_resp,
             [isActive] = ISNULL(@p_is_active, [isActive]),
+            [tradeName] = @p_trade_name,
+            [billingEmail] = COALESCE(NULLIF(RTRIM(LTRIM(@p_billing_email)), ''), @p_email),
+            [postalCode] = @p_postal_code,
+            [municipalityCode] = @p_municipality_code,
+            [departmentCode] = @p_department_code,
+            [countryCode] = ISNULL(NULLIF(RTRIM(LTRIM(@p_country_code)), ''), 'CO'),
+            [ciiuCode] = @p_ciiu_code,
+            [mercantileRegistration] = @p_mercantile_registration,
+            [mobilePhone] = @p_mobile_phone,
+            [taxpayerType] = ISNULL(NULLIF(RTRIM(LTRIM(@p_taxpayer_type)), ''), '1'),
             [updatedAt] = GETDATE()
         WHERE [id] = @p_id;
+        SET @p_out_id = @p_id;
+    END
+END;
+GO
+
+-- 3b. spThirdPartySubdivisionGuardar
+CREATE OR ALTER PROCEDURE [dbo].[spThirdPartySubdivisionGuardar]
+    @p_id INT = NULL,
+    @p_third_party_id INT,
+    @p_subdivision_type NVARCHAR(20),
+    @p_code NVARCHAR(50),
+    @p_name NVARCHAR(255),
+    @p_commercial_name NVARCHAR(255) = NULL,
+    @p_branch_address NVARCHAR(255) = NULL,
+    @p_city NVARCHAR(100) = NULL,
+    @p_municipality_code NVARCHAR(20) = NULL,
+    @p_phone NVARCHAR(50) = NULL,
+    @p_contact_name NVARCHAR(150) = NULL,
+    @p_billing_email NVARCHAR(150) = NULL,
+    @p_payment_term_code NVARCHAR(50) = NULL,
+    @p_payment_days INT = 0,
+    @p_credit_limit DECIMAL(18, 4) = 0,
+    @p_account_id INT = NULL,
+    @p_apply_retefuente BIT = 1,
+    @p_apply_reteica BIT = 0,
+    @p_apply_reteiva BIT = 0,
+    @p_price_list NVARCHAR(50) = NULL,
+    @p_notes NVARCHAR(MAX) = NULL,
+    @p_is_active BIT = 1,
+    @p_out_id INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @v_type NVARCHAR(20) = UPPER(RTRIM(LTRIM(@p_subdivision_type)));
+    DECLARE @v_code NVARCHAR(50) = RTRIM(LTRIM(@p_code));
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        SELECT @p_id = [id] FROM [dbo].[ThirdPartySubdivision]
+        WHERE [thirdPartyId] = @p_third_party_id AND [subdivisionType] = @v_type AND [code] = @v_code;
+    END
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        INSERT INTO [dbo].[ThirdPartySubdivision] (
+            [thirdPartyId], [subdivisionType], [code], [name], [commercialName],
+            [branchAddress], [city], [municipalityCode], [phone], [contactName],
+            [billingEmail], [paymentTermCode], [paymentDays], [creditLimit], [accountId],
+            [applyRetefuente], [applyReteica], [applyReteiva], [priceList], [notes],
+            [isActive], [createdAt], [updatedAt]
+        ) VALUES (
+            @p_third_party_id, @v_type, @v_code, RTRIM(LTRIM(@p_name)), @p_commercial_name,
+            @p_branch_address, @p_city, @p_municipality_code, @p_phone, @p_contact_name,
+            @p_billing_email, @p_payment_term_code, ISNULL(@p_payment_days, 0), ISNULL(@p_credit_limit, 0), @p_account_id,
+            ISNULL(@p_apply_retefuente, 1), ISNULL(@p_apply_reteica, 0), ISNULL(@p_apply_reteiva, 0), @p_price_list, @p_notes,
+            ISNULL(@p_is_active, 1), GETDATE(), GETDATE()
+        );
+        SET @p_out_id = SCOPE_IDENTITY();
+    END
+    ELSE
+    BEGIN
+        UPDATE [dbo].[ThirdPartySubdivision]
+        SET
+            [subdivisionType] = @v_type,
+            [code] = @v_code,
+            [name] = RTRIM(LTRIM(@p_name)),
+            [commercialName] = @p_commercial_name,
+            [branchAddress] = @p_branch_address,
+            [city] = @p_city,
+            [municipalityCode] = @p_municipality_code,
+            [phone] = @p_phone,
+            [contactName] = @p_contact_name,
+            [billingEmail] = @p_billing_email,
+            [paymentTermCode] = @p_payment_term_code,
+            [paymentDays] = ISNULL(@p_payment_days, 0),
+            [creditLimit] = ISNULL(@p_credit_limit, 0),
+            [accountId] = @p_account_id,
+            [applyRetefuente] = ISNULL(@p_apply_retefuente, 1),
+            [applyReteica] = ISNULL(@p_apply_reteica, 0),
+            [applyReteiva] = ISNULL(@p_apply_reteiva, 0),
+            [priceList] = @p_price_list,
+            [notes] = @p_notes,
+            [isActive] = ISNULL(@p_is_active, [isActive]),
+            [updatedAt] = GETDATE()
+        WHERE [id] = @p_id;
+        SET @p_out_id = @p_id;
+    END
+
+    UPDATE [dbo].[ThirdParty]
+    SET
+        [isCustomer] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @p_third_party_id AND s.[subdivisionType] = 'CUSTOMER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+        [isSupplier] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @p_third_party_id AND s.[subdivisionType] = 'SUPPLIER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+        [updatedAt] = GETDATE()
+    WHERE [id] = @p_third_party_id;
+END;
+GO
+
+-- 3c. spThirdPartySubdivisionEliminar
+CREATE OR ALTER PROCEDURE [dbo].[spThirdPartySubdivisionEliminar]
+    @p_id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @v_tp_id INT;
+    SELECT @v_tp_id = [thirdPartyId] FROM [dbo].[ThirdPartySubdivision] WHERE [id] = @p_id;
+    DELETE FROM [dbo].[ThirdPartySubdivision] WHERE [id] = @p_id;
+
+    IF @v_tp_id IS NOT NULL
+    BEGIN
+        UPDATE [dbo].[ThirdParty]
+        SET
+            [isCustomer] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @v_tp_id AND s.[subdivisionType] = 'CUSTOMER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+            [isSupplier] = CASE WHEN EXISTS (SELECT 1 FROM [dbo].[ThirdPartySubdivision] s WHERE s.[thirdPartyId] = @v_tp_id AND s.[subdivisionType] = 'SUPPLIER' AND s.[isActive] = 1) THEN 1 ELSE 0 END,
+            [updatedAt] = GETDATE()
+        WHERE [id] = @v_tp_id;
+    END
+END;
+GO
+
+-- 3d. spCatalogParameterGuardar
+CREATE OR ALTER PROCEDURE [dbo].[spCatalogParameterGuardar]
+    @p_id INT = NULL,
+    @p_category NVARCHAR(80),
+    @p_code NVARCHAR(60),
+    @p_name NVARCHAR(255),
+    @p_dian_code NVARCHAR(40) = NULL,
+    @p_description NVARCHAR(MAX) = NULL,
+    @p_extra_json NVARCHAR(MAX) = NULL,
+    @p_sort_order INT = 0,
+    @p_is_active BIT = 1,
+    @p_out_id INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @v_cat NVARCHAR(80) = UPPER(RTRIM(LTRIM(@p_category)));
+    DECLARE @v_code NVARCHAR(60) = RTRIM(LTRIM(@p_code));
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        SELECT @p_id = [id] FROM [dbo].[AccountingCatalogParameter] WHERE [category] = @v_cat AND [code] = @v_code;
+    END
+
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        INSERT INTO [dbo].[AccountingCatalogParameter] (
+            [category], [code], [name], [dianCode], [description], [extraJson], [sortOrder], [isActive], [createdAt], [updatedAt]
+        ) VALUES (
+            @v_cat, @v_code, RTRIM(LTRIM(@p_name)), NULLIF(RTRIM(LTRIM(@p_dian_code)), ''), @p_description, @p_extra_json,
+            ISNULL(@p_sort_order, 0), ISNULL(@p_is_active, 1), GETDATE(), GETDATE()
+        );
+        SET @p_out_id = SCOPE_IDENTITY();
+    END
+    ELSE
+    BEGIN
+        UPDATE [dbo].[AccountingCatalogParameter]
+        SET
+            [category] = @v_cat,
+            [code] = @v_code,
+            [name] = RTRIM(LTRIM(@p_name)),
+            [dianCode] = NULLIF(RTRIM(LTRIM(@p_dian_code)), ''),
+            [description] = @p_description,
+            [extraJson] = @p_extra_json,
+            [sortOrder] = ISNULL(@p_sort_order, 0),
+            [isActive] = ISNULL(@p_is_active, [isActive]),
+            [updatedAt] = GETDATE()
+        WHERE [id] = @p_id;
+        SET @p_out_id = @p_id;
     END
 END;
 GO
@@ -655,6 +1076,7 @@ BEGIN
 END;
 GO
 
+GO
 
 -- --- OBJETO T-SQL: 04_Accounting_Core_SPs.sql ---
 -- ============================================================================
@@ -888,6 +1310,7 @@ BEGIN
 END;
 GO
 
+GO
 
 -- --- OBJETO T-SQL: 05_Treasury_Tables.sql ---
 -- ============================================================================
@@ -980,6 +1403,7 @@ BEGIN
     );
 END;
 
+GO
 
 -- --- OBJETO T-SQL: 06_Treasury_SPs.sql ---
 -- ============================================================================
@@ -1140,6 +1564,7 @@ BEGIN
 END;
 GO
 
+GO
 
 -- --- OBJETO T-SQL: 07_Receivables_Payables_Tables.sql ---
 -- ============================================================================
@@ -1328,6 +1753,7 @@ BEGIN
     );
 END;
 
+GO
 
 -- --- OBJETO T-SQL: 08_Receivables_Payables_SPs.sql ---
 -- ============================================================================
@@ -1488,6 +1914,7 @@ BEGIN
 END;
 GO
 
+GO
 
 -- --- OBJETO T-SQL: 09_Fixed_Assets_Tables.sql ---
 -- ============================================================================
@@ -1590,6 +2017,7 @@ BEGIN
     );
 END;
 
+GO
 
 -- --- OBJETO T-SQL: 10_Fixed_Assets_SPs.sql ---
 -- ============================================================================
@@ -1688,6 +2116,7 @@ BEGIN
 END;
 GO
 
+GO
 
 -- --- OBJETO T-SQL: 11_Reports_Taxes_Tables.sql ---
 -- ============================================================================
@@ -1747,6 +2176,7 @@ BEGIN
     );
 END;
 
+GO
 
 -- --- OBJETO T-SQL: 12_Integrations_Tables.sql ---
 -- ============================================================================
@@ -1839,4 +2269,5 @@ BEGIN
     CREATE INDEX IX_IntegrationTransaction_createdAt ON dbo.[IntegrationTransaction]([createdAt]);
 END;
 
+GO
 

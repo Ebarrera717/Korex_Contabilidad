@@ -325,3 +325,79 @@ CREATE TABLE IF NOT EXISTS public."JournalEntryItem" (
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Extensiones de Terceros para Facturación Electrónica e Informes Fiscales (Colombia / DIAN)
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "tradeName" VARCHAR(255);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "billingEmail" VARCHAR(150);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "postalCode" VARCHAR(20);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "municipalityCode" VARCHAR(20);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "departmentCode" VARCHAR(10);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "countryCode" VARCHAR(10) NOT NULL DEFAULT 'CO';
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "ciiuCode" VARCHAR(20);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "mercantileRegistration" VARCHAR(50);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "mobilePhone" VARCHAR(50);
+ALTER TABLE public."ThirdParty" ADD COLUMN IF NOT EXISTS "taxpayerType" VARCHAR(10) NOT NULL DEFAULT '1';
+
+-- Tabla Universal de Parámetros Contables y Fiscales (Skill: catalog-parameters-crud)
+CREATE TABLE IF NOT EXISTS public."AccountingCatalogParameter" (
+    id SERIAL PRIMARY KEY,
+    category VARCHAR(80) NOT NULL,
+    code VARCHAR(60) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    "dianCode" VARCHAR(40),
+    description TEXT,
+    "extraJson" JSONB,
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "isSystem" BOOLEAN NOT NULL DEFAULT false,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "UQ_AccountingCatalogParameter_cat_code" UNIQUE (category, code)
+);
+CREATE INDEX IF NOT EXISTS "idx_catalog_param_category" ON public."AccountingCatalogParameter"(category);
+
+-- Tabla de Subdivisiones de Tercero (Clientes y Proveedores múltiples por Tercero)
+CREATE TABLE IF NOT EXISTS public."ThirdPartySubdivision" (
+    id SERIAL PRIMARY KEY,
+    "thirdPartyId" INTEGER NOT NULL REFERENCES public."ThirdParty"(id) ON DELETE CASCADE,
+    "subdivisionType" VARCHAR(20) NOT NULL, -- 'CUSTOMER' | 'SUPPLIER'
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    "commercialName" VARCHAR(255),
+    "branchAddress" VARCHAR(255),
+    city VARCHAR(100),
+    "municipalityCode" VARCHAR(20),
+    phone VARCHAR(50),
+    "contactName" VARCHAR(150),
+    "billingEmail" VARCHAR(150),
+    "paymentTermCode" VARCHAR(50),
+    "paymentDays" INTEGER NOT NULL DEFAULT 0,
+    "creditLimit" NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    "accountId" INTEGER REFERENCES public."Account"(id),
+    "applyRetefuente" BOOLEAN NOT NULL DEFAULT true,
+    "applyReteica" BOOLEAN NOT NULL DEFAULT false,
+    "applyReteiva" BOOLEAN NOT NULL DEFAULT false,
+    "priceList" VARCHAR(50),
+    notes TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "UQ_ThirdPartySubdivision_tp_type_code" UNIQUE ("thirdPartyId", "subdivisionType", code)
+);
+CREATE INDEX IF NOT EXISTS "idx_tp_subdiv_tp" ON public."ThirdPartySubdivision"("thirdPartyId");
+CREATE INDEX IF NOT EXISTS "idx_tp_subdiv_type" ON public."ThirdPartySubdivision"("subdivisionType");
+
+-- Tabla de Consultas Recurrentes Guardadas
+CREATE TABLE IF NOT EXISTS public."SavedReportQuery" (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    description VARCHAR(255),
+    module VARCHAR(60) NOT NULL DEFAULT 'ACCOUNTING_QUERY',
+    "filtersJson" JSONB NOT NULL,
+    "createdById" INTEGER,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
+
