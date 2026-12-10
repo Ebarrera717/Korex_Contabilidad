@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { isSQLServerMode, getSQLServerConnection } from '@/lib/sqlserver';
 import { verifySessionToken, SessionTokenPayload } from '@/lib/session-token';
 import { hasPermission } from '@/lib/permissions';
 
@@ -44,11 +45,48 @@ export async function requireApiPermission(
         };
     }
 
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        include: { role: true }
-    });
-    if (!user || !user.isActive) {
+    let isActive = false;
+    let roleName = auth.session.role;
+    let rawPermissions: unknown = null;
+
+    if (isSQLServerMode()) {
+        const pool = await getSQLServerConnection();
+        const res = await pool
+            .request()
+            .input('userId', userId)
+            .query(`
+                SELECT u.[isActive], r.[name] AS [roleName], r.[permissions] AS [rolePermissions]
+                FROM dbo.[User] u
+                LEFT JOIN dbo.[Role] r ON r.[id] = u.[roleId]
+                WHERE u.[id] = @userId
+            `);
+        const row = res.recordset?.[0];
+        if (row) {
+            isActive = Boolean(row.isActive);
+            roleName = row.roleName || roleName;
+            if (typeof row.rolePermissions === 'string') {
+                try {
+                    rawPermissions = JSON.parse(row.rolePermissions);
+                } catch {
+                    rawPermissions = null;
+                }
+            } else {
+                rawPermissions = row.rolePermissions ?? null;
+            }
+        }
+    } else {
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { role: true }
+        });
+        if (user) {
+            isActive = Boolean(user.isActive);
+            roleName = user.role?.name || roleName;
+            rawPermissions = user.role?.permissions ?? null;
+        }
+    }
+
+    if (!isActive) {
         return {
             ok: false,
             response: NextResponse.json(
@@ -58,8 +96,7 @@ export async function requireApiPermission(
         };
     }
 
-    const roleName = user.role?.name || auth.session.role;
-    const allowed = hasPermission(user.role?.permissions, type, key, roleName);
+    const allowed = hasPermission(rawPermissions, type, key, roleName);
     if (!allowed) {
         return {
             ok: false,

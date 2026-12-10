@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { executePostgresQuery } from '@/lib/postgres';
 import { executeSQLServerProcedure, getSQLServerConnection, isSQLServerMode } from '@/lib/sqlserver';
 import { recordTraceEvent } from '@/lib/traceability';
+import { requireApiPermission } from '@/lib/api-auth';
 
 export async function GET(req: NextRequest) {
     try {
+        const auth = await requireApiPermission(req, 'module', 'periods');
+        if (!auth.ok) return auth.response;
         const { searchParams } = new URL(req.url);
         const yearStr = searchParams.get('year');
         const year = yearStr ? parseInt(yearStr, 10) : new Date().getFullYear();
@@ -41,6 +44,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
     try {
+        const auth = await requireApiPermission(req, 'action', 'period.close');
+        if (!auth.ok) return auth.response;
         const body = await req.json();
         const { year, month, startDate, endDate, status } = body;
 

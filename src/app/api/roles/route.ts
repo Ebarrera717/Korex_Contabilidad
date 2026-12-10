@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSQLServerConnection, isSQLServerMode } from '@/lib/sqlserver';
 import { recordTraceEvent } from '@/lib/traceability';
+import { requireApiPermission } from '@/lib/api-auth';
 
 const DEFAULT_ROLES = [
   {
@@ -65,8 +66,10 @@ function parsePermissions(raw: any) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const auth = await requireApiPermission(req, 'master', 'Role');
+    if (!auth.ok) return auth.response;
     if (isSQLServerMode()) {
       const pool = await getSQLServerConnection();
       try {
@@ -134,6 +137,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireApiPermission(req, 'master', 'Role');
+    if (!auth.ok) return auth.response;
     const body = await req.json();
     const { id = null, name, description = '', permissions = {}, isActive = true } = body;
 

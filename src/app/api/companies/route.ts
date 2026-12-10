@@ -3,9 +3,12 @@ import prisma from '@/lib/prisma';
 import { executePostgresQuery } from '@/lib/postgres';
 import { executeSQLServerProcedure, getSQLServerConnection, isSQLServerMode } from '@/lib/sqlserver';
 import { recordTraceEvent } from '@/lib/traceability';
+import { requireApiPermission } from '@/lib/api-auth';
 
 export async function GET(req: NextRequest) {
     try {
+        const auth = await requireApiPermission(req, 'master', 'Company');
+        if (!auth.ok) return auth.response;
         if (isSQLServerMode()) {
             const pool = await getSQLServerConnection();
             const res = await pool.request().query('SELECT * FROM dbo.[Company] ORDER BY [id] ASC');
@@ -22,6 +25,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
     try {
+        const auth = await requireApiPermission(req, 'master', 'Company');
+        if (!auth.ok) return auth.response;
         const body = await req.json();
         const {
             id, code, businessName, tradeName, documentType, documentNumber,

@@ -2,14 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { executePostgresQuery } from '@/lib/postgres';
 import { executeSQLServerProcedure, isSQLServerMode } from '@/lib/sqlserver';
 import { recordTraceEvent } from '@/lib/traceability';
+import { requireApiPermission } from '@/lib/api-auth';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
+        const auth = await requireApiPermission(req, 'action', 'journal.reverse');
+        if (!auth.ok) return auth.response;
         const { id: idStr } = await params;
         const id = parseInt(idStr, 10);
         const body = await req.json().catch(() => ({}));
         const reason = body.reason || 'Reversión y ajuste contable inverso';
-        const userId = body.userId || 1;
+        const userId = Number(auth.context.session.id) || body.userId || 1;
 
         if (isNaN(id)) {
             return NextResponse.json({ success: false, message: 'ID de comprobante inválido' }, { status: 400 });
