@@ -1,9 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { encryptPassword } from '@/lib/security';
+import { requireApiPermission } from '@/lib/api-auth';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const auth = await requireApiPermission(request, 'master', 'User');
+    if (!auth.ok) return auth.response;
     let users = await prisma.user.findMany({
       include: {
         role: {
@@ -48,7 +51,7 @@ export async function GET() {
     }));
 
     return NextResponse.json({ success: true, data: sanitizedUsers });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error en GET /api/users:', error);
     return NextResponse.json(
       { success: false, error: 'Error al obtener lista de usuarios.' },
@@ -57,8 +60,10 @@ export async function GET() {
   }
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const auth = await requireApiPermission(req, 'master', 'User');
+    if (!auth.ok) return auth.response;
     const { name, email, password, roleId, isActive } = await req.json();
 
     if (!name || !email || !password) {
@@ -120,10 +125,11 @@ export async function POST(req: Request) {
         isActive: newUser.isActive
       }
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error al registrar usuario.';
     console.error('Error en POST /api/users:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Error al registrar usuario.' },
+      { success: false, error: message },
       { status: 500 }
     );
   }

@@ -2,7 +2,13 @@ import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { isSQLServerMode, getSQLServerConnection } from '@/lib/sqlserver';
 
-const SECRET_KEY = process.env.LICENSE_SECRET || 'Korex_Master_License_Secret_Key_2026_Secure';
+function getLicenseSecret(): string {
+    const secret = process.env.LICENSE_SECRET;
+    if (!secret) {
+        throw new Error('LICENSE_SECRET no configurada en el entorno');
+    }
+    return secret;
+}
 
 export interface LicensePayload {
     client: string;
@@ -44,7 +50,7 @@ export function verifyLicenseKey(licenseKey: string): LicenseVerificationResult 
 
     try {
         const expectedSignature = crypto
-            .createHmac('sha256', SECRET_KEY)
+            .createHmac('sha256', getLicenseSecret())
             .update(payloadBase64)
             .digest('hex');
 
@@ -85,7 +91,7 @@ export function generateLicenseKey(client: string, nit: string, expirationDate: 
     };
 
     const payloadBase64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const signature = crypto.createHmac('sha256', SECRET_KEY).update(payloadBase64).digest('hex');
+    const signature = crypto.createHmac('sha256', getLicenseSecret()).update(payloadBase64).digest('hex');
     return `KOR1.${payloadBase64}.${signature}`;
 }
 

@@ -88,13 +88,7 @@ export async function getSQLServerConnection(overrideDbName?: string) {
     if (sqlUrl && (sqlUrl.startsWith('sqlserver://') || sqlUrl.startsWith('mssql://'))) {
         configRow = parseSQLServerUrl(sqlUrl);
     } else {
-        configRow = {
-            servidor: '127.0.0.1',
-            usuario: 'sa',
-            clave: 'zzeusagencias',
-            base_datos: overrideDbName || 'Korex_Contabilidad_sql',
-            puerto: '1433'
-        };
+        throw new Error('DATABASE_URL_SQLSERVER o SQLSERVER_URL no configurada en el entorno');
     }
 
     const host = configRow.rawHost || configRow.servidor;

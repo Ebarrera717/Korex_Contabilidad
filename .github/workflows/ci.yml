@@ -1,0 +1,38 @@
+name: Korex Contabilidad CI
+
+on:
+  push:
+    branches: [ main, Eduardo ]
+  pull_request:
+    branches: [ main, Eduardo ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Lint hardened security modules
+        run: npx eslint src/lib/api-auth.ts src/lib/session-token.ts src/app/api/users/route.ts src/app/api/interfaces/external/webhook/route.ts
+
+      - name: Build Next.js application
+        env:
+          DATABASE_URL: postgresql://postgres:ci_placeholder@localhost:5432/korex_ci?schema=public
+          APP_SECRET: ci-synthetic-app-secret-not-for-production
+          ENCRYPTION_KEY: ci-synthetic-encryption-key-not-for-production
+          LICENSE_SECRET: ci-synthetic-license-secret-not-for-production
+        run: npm run build

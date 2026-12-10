@@ -1,9 +1,10 @@
 import crypto from 'crypto';
 
-const DEFAULT_SECRET = 'Korex_Contabilidad_Master_Security_Key_2026_Enterprise_AES';
-
 function getDerivedKey(customSecret?: string): Buffer {
-    const secret = customSecret || process.env.ENCRYPTION_KEY || DEFAULT_SECRET;
+    const secret = customSecret || process.env.ENCRYPTION_KEY || process.env.APP_SECRET;
+    if (!secret) {
+        throw new Error('ENCRYPTION_KEY o APP_SECRET no configurada en el entorno');
+    }
     return crypto.createHash('sha256').update(secret).digest();
 }
 
@@ -16,8 +17,8 @@ export function encryptPassword(plainText: string, customSecret?: string): strin
     const trimmed = plainText.trim();
     if (trimmed === '' || trimmed.startsWith('ENC(')) return plainText;
 
+    const key = getDerivedKey(customSecret);
     try {
-        const key = getDerivedKey(customSecret);
         const iv = crypto.randomBytes(16);
         const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
         let encrypted = cipher.update(plainText, 'utf8', 'hex');
@@ -25,7 +26,7 @@ export function encryptPassword(plainText: string, customSecret?: string): strin
         return `ENC(${iv.toString('hex')}:${encrypted})`;
     } catch (err: any) {
         console.error('[SECURITY] Error al encriptar contraseña:', err.message);
-        return plainText;
+        throw err;
     }
 }
 
