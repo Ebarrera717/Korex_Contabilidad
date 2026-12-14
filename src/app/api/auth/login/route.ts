@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { encryptPassword, decryptPassword } from '@/lib/security';
+import { signSessionToken } from '@/lib/session-token';
 import { isSQLServerMode, getSQLServerConnection } from '@/lib/sqlserver';
 import { getStoredLicenseStatus } from '@/lib/license';
 
@@ -145,31 +146,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Validar contraseña (soporta texto plano, bcrypt, o encriptado Korex Security AES-256)
+    // 3. Validar contraseña (soporta bcrypt o encriptado Korex Security AES-256)
     let passwordMatches = false;
     const storedHash = user.passwordHash || '';
 
     if (storedHash.startsWith('ENC(')) {
       const decrypted = decryptPassword(storedHash);
       passwordMatches = decrypted === password;
-    } else {
-      passwordMatches = storedHash === password;
-    }
-
-    // Verificación bcrypt si aplica
-    if (!passwordMatches && (storedHash.startsWith('$2b$') || storedHash.startsWith('$2a$'))) {
+    } else if (storedHash.startsWith('$2b$') || storedHash.startsWith('$2a$') || storedHash.startsWith('$2y$')) {
       try {
         const bcrypt = await import('bcryptjs');
         passwordMatches = await bcrypt.compare(password, storedHash);
-      } catch (e) {}
-    }
-
-    // Contingencia admin / superadmin inicial
-    if (!passwordMatches && targetEmail === 'admin@korex.com.co' && password === 'Admin123*') {
-      passwordMatches = true;
-    }
-    if (!passwordMatches && (targetEmail === 'ebarrera@zagencias.com' || targetEmail === 'ebarrrera@zagencias.com') && password === 'admin123') {
-      passwordMatches = true;
+      } catch {}
     }
 
     if (!passwordMatches) {
@@ -185,7 +173,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Preparar Token y Cookies
+    // 4. Preparar Token firmado HMAC-SHA256 y Cookies
     const tokenPayload = {
       id: user.id,
       name: user.name,
@@ -194,7 +182,7 @@ export async function POST(req: NextRequest) {
       timestamp: Date.now()
     };
 
-    const tokenBase64 = Buffer.from(JSON.stringify(tokenPayload)).toString('base64');
+    const signedToken = await signSessionToken(tokenPayload);
     const response = NextResponse.json({
       success: true,
       message: 'Acceso concedido',
@@ -208,10 +196,12 @@ export async function POST(req: NextRequest) {
 
     response.cookies.set({
       name: 'auth_token',
-      value: `korex-jwt-${tokenBase64}`,
+      value: signedToken,
       path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-      sameSite: 'lax'
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 60 * 60 * 24 * 7
     });
 
     response.cookies.set({

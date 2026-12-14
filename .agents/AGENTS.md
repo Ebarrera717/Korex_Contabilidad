@@ -4,9 +4,18 @@ Este documento contiene las directrices, estándares y reglas maestras del proye
 
 ---
 
+## 0. Alineación Metodológica con el Ecosistema `Korex-AI-Control-Center`
+
+- **AUTORIDAD METODOLÓGICA CENTRAL**: `Korex-AI-Control-Center` (`DOCUMENTO-MAESTRO.md` y `docs/01`–`85`) es la fuente de autoridad metodológica del ecosistema Korex.
+  - Todo desarrollo debe seguir el flujo controlado: comprensión del estado actual -> análisis y causa raíz -> alcance y archivos afectados -> evaluación de riesgos -> aprobación explícita -> ejecución aislada -> validación multibase -> auditoría independiente -> evidencia y documentación.
+  - **Protección de Secretos en Git (`ENV_PROTECTION`)**: El archivo `.env` nunca debe rastrearse en Git ni exponerse en repositorios o artefactos.
+  - **Seguridad de Sesiones y Credenciales**: Las sesiones usan tokens firmados HMAC-SHA256 (`src/lib/session-token.ts`) y las contraseñas solo se validan mediante `bcryptjs` o cifrado AES-256-CBC (`ENC(...)`).
+
+---
+
 ## 1. Regla Suprema de Independencia del Proyecto
 
-- **INDEPENDENCIA TOTAL Y AISLAMIENTO DE PROYECTO**: Korex_Contabilidad es un sistema completamente independiente de cualquier otro proyecto (incluyendo AgenciasNew).
+- **INDEPENDENCIA TOTAL Y AISLAMIENTO DE PROYECTO**: Korex_Contabilidad es un sistema completamente independiente de cualquier otro proyecto (incluyendo AgenciasNew y KorexAnalytics).
   - Base de datos independiente: PostgreSQL local (`Korex_contabilidad_pg`) y SQL Server producción (`Korex_Contabilidad_sql`).
   - Archivo `.env` independiente.
   - Instaladores y actualizadores propios.
@@ -44,7 +53,7 @@ Este documento contiene las directrices, estándares y reglas maestras del proye
 
 ## 4. Reglas de Next.js, Frontend y UI
 
-- **Puerto del Servidor**: El servidor local de desarrollo y producción de Next.js se arranca por defecto en el puerto **`3001`**.
+- **Puerto del Servidor**: El servidor local de desarrollo y producción de Next.js se arranca por defecto en el puerto **`3003`** (o mediante la variable de entorno `PORT` asignada por `Korex-AI-Control-Center`).
 - **Prisma ORM**: Al modificar tablas o esquemas, ejecutar `npx prisma db pull` y `npx prisma generate` para mantener sincronizados los modelos tipados.
 - **Estandarización de UI (Tailwind CSS v4 & Lucide React)**: Cumplir con la armonía de colores, modales estandarizados, tokens de espaciado y tipografía definidos en el Skill `ui-design-harmony`.
 - **Manual Operativo Interactivo**: Mantener actualizado el manual en `src/data/manual/modules.ts` con cada funcionalidad agregada.

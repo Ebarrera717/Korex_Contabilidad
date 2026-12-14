@@ -1,4 +1,5 @@
 import { NextResponse, NextRequest } from 'next/server';
+import { verifySessionToken } from '@/lib/session-token';
 
 export async function middleware(req: NextRequest) {
     const { pathname } = req.nextUrl;
@@ -18,11 +19,12 @@ export async function middleware(req: NextRequest) {
 
     // 2. Verificación de Token de Autenticación de Usuario (Obligatorio en todo el sistema)
     const authToken = req.cookies.get('auth_token')?.value;
+    const verifiedSession = authToken ? await verifySessionToken(authToken) : null;
 
-    if (!authToken || authToken.trim() === '') {
+    if (!verifiedSession) {
         if (pathname.startsWith('/api')) {
             return NextResponse.json(
-                { success: false, message: 'No autenticado. Inicie sesión para continuar.' },
+                { success: false, message: 'No autenticado o sesión inválida. Inicie sesión para continuar.' },
                 { status: 401 }
             );
         }
