@@ -46,9 +46,11 @@ export async function POST(req: NextRequest) {
             finalNumber, fiscalYear, isActive
         } = body;
 
-        if (!documentTypeId || !fiscalYear) {
-            return NextResponse.json({ success: false, message: 'Tipo de Documento y Año Fiscal son obligatorios.' }, { status: 400 });
+        if (!documentTypeId) {
+            return NextResponse.json({ success: false, message: 'El Tipo de Documento es obligatorio.' }, { status: 400 });
         }
+
+        const effectiveYear = fiscalYear ? Number(fiscalYear) : 0;
 
         if (isSQLServerMode()) {
             await executeSQLServerProcedure('spConsecutiveGuardar', {
@@ -58,7 +60,7 @@ export async function POST(req: NextRequest) {
                 p_current_number: currentNumber || 1,
                 p_initial_number: initialNumber || 1,
                 p_final_number: finalNumber || null,
-                p_fiscal_year: fiscalYear,
+                p_fiscal_year: effectiveYear,
                 p_is_active: isActive !== undefined ? (isActive ? 1 : 0) : 1
             });
         } else {
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
                 'CALL public."spConsecutiveGuardar"($1, $2, $3, $4, $5, $6, $7, $8)',
                 [
                     id || null, documentTypeId, prefix || null, currentNumber || 1, initialNumber || 1,
-                    finalNumber || null, fiscalYear, isActive !== undefined ? isActive : true
+                    finalNumber || null, effectiveYear, isActive !== undefined ? isActive : true
                 ]
             );
         }

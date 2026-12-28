@@ -23,6 +23,19 @@ export default function InterfacesPage() {
   const [uploading, setUploading] = useState(false);
   const [importResult, setImportResult] = useState<any>(null);
   const [webhookLogs, setWebhookLogs] = useState<any[]>([]);
+  const [pairingStatus, setPairingStatus] = useState<{
+    enabled: boolean;
+    source?: string;
+    companyId?: number;
+    userId?: number;
+    target?: string;
+    updatedAt?: string | null;
+  } | null>(null);
+  const [agencySource, setAgencySource] = useState('sqlserver/Korex_Pruebas');
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingCode, setPairingCode] = useState('');
+  const [pairingCopied, setPairingCopied] = useState(false);
+  const [pairingError, setPairingError] = useState<string | null>(null);
 
   const loadWebhookLogs = async () => {
     try {
@@ -36,9 +49,61 @@ export default function InterfacesPage() {
     }
   };
 
+  const loadPairingStatus = async () => {
+    try {
+      const res = await fetch('/api/interfaces/external/agency/pairing');
+      if (res.ok) {
+        const data = await res.json();
+        setPairingStatus(data);
+        if (data?.source) setAgencySource(data.source);
+      }
+    } catch (e) {
+      console.error('Error consultando emparejamiento:', e);
+    }
+  };
+
+  const handleActivatePairing = async () => {
+    try {
+      setPairingLoading(true);
+      setPairingError(null);
+      setPairingCopied(false);
+      const res = await fetch('/api/interfaces/external/agency/pairing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ originUrl: window.location.origin, source: agencySource.trim() || 'sqlserver/Korex_Pruebas' }),
+      });
+      const rawText = await res.text();
+      let json: any = {};
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        setPairingError(`Respuesta inesperada del servidor (HTTP ${res.status}): ${rawText.slice(0, 180)}`);
+        return;
+      }
+      if (!res.ok || !json.success) {
+        setPairingError(json.error || json.message || `Error HTTP ${res.status}`);
+        return;
+      }
+      setPairingCode(json.code);
+      await loadPairingStatus();
+    } catch (err: any) {
+      setPairingError(`Error de red al activar la integración AgenciasNew: ${err?.message || 'sin detalle'}`);
+    } finally {
+      setPairingLoading(false);
+    }
+  };
+
+  const handleCopyPairingCode = async () => {
+    if (!pairingCode) return;
+    await navigator.clipboard.writeText(pairingCode);
+    setPairingCopied(true);
+    setTimeout(() => setPairingCopied(false), 2500);
+  };
+
   useEffect(() => {
     if (activeTab === 'WEBHOOKS') {
       loadWebhookLogs();
+      loadPairingStatus();
     }
   }, [activeTab]);
 
@@ -243,19 +308,89 @@ export default function InterfacesPage() {
 
       {/* Tab 3: Webhooks */}
       {activeTab === 'WEBHOOKS' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden space-y-4">
-          <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Transacciones e Inyecciones API / Webhook</h3>
-              <p className="text-xs text-slate-500">Historial en tiempo real de transacciones recibidas desde sistemas externos</p>
+        <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="flex-1 space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Webhook className="w-4 h-4 text-blue-600" />
+                  <h3 className="text-sm font-bold text-slate-900">Integración AgenciasNew (/api/interfaces/external/agency)</h3>
+                  {pairingStatus?.enabled ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Activa (Empresa #{pairingStatus.companyId} · Usuario #{pairingStatus.userId} · {pairingStatus.source || agencySource})
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                      Deshabilitada
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500">
+                  Habilita la recepción en base de datos sin editar .env y genera el código de emparejamiento KXPAIR para pegar en AgenciasNew.
+                </p>
+                <div className="max-w-sm pt-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Origen autorizado (source)</label>
+                  <input
+                    type="text"
+                    value={agencySource}
+                    onChange={(e) => setAgencySource(e.target.value)}
+                    placeholder="sqlserver/Korex_Pruebas"
+                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleActivatePairing}
+                disabled={pairingLoading}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm disabled:opacity-50 transition-all shrink-0"
+              >
+                {pairingLoading ? 'Generando...' : 'Activar AgenciasNew y generar código'}
+              </button>
             </div>
-            <button
-              onClick={loadWebhookLogs}
-              className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+
+            {pairingError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{pairingError}</span>
+              </div>
+            )}
+
+            {pairingCode && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700">Código de emparejamiento generado (KXPAIR):</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyPairingCode}
+                    className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition-colors"
+                  >
+                    {pairingCopied ? '¡Copiado!' : 'Copiar código'}
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={2}
+                  value={pairingCode}
+                  className="w-full p-2.5 rounded-lg bg-white border border-slate-200 font-mono text-[11px] text-slate-800 select-all"
+                />
+              </div>
+            )}
           </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden space-y-4">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Transacciones e Inyecciones API / Webhook</h3>
+                <p className="text-xs text-slate-500">Historial en tiempo real de transacciones recibidas desde sistemas externos</p>
+              </div>
+              <button
+                onClick={loadWebhookLogs}
+                className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -293,6 +428,7 @@ export default function InterfacesPage() {
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

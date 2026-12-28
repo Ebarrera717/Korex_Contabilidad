@@ -4,6 +4,11 @@ import { verifySessionToken } from '@/lib/session-token';
 export async function middleware(req: NextRequest) {
     const { pathname } = req.nextUrl;
 
+    // Esta ruta de servidor valida la firma, el origen y la licencia de la base en el receptor.
+    if (pathname === '/api/interfaces/external/agency' && req.method === 'POST') {
+        return NextResponse.next();
+    }
+
     // 1. Rutas públicas que NUNCA se bloquean
     if (
         pathname.startsWith('/login') ||

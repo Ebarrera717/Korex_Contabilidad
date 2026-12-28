@@ -23,7 +23,8 @@ import {
   KeyRound,
   Mail,
   Shield,
-  X
+  X,
+  Plus
 } from 'lucide-react';
 import LicenseStatusCard from '@/components/LicenseStatusCard';
 import RolePermissionsModal from '@/components/RolePermissionsModal';
@@ -69,23 +70,47 @@ export default function SettingsPage() {
     isActive: true
   });
 
-  // Company Form State
+  // Company Form State (real from /api/companies)
   const [companyData, setCompanyData] = useState({
-    businessName: 'EMPRESA DEMO CONTABLE S.A.S.',
-    tradeName: 'Korex Contabilidad Demo',
-    nit: '900123456',
-    dv: '8',
+    id: null as number | null,
+    code: 'EMP-01',
+    businessName: '',
+    tradeName: '',
+    documentType: 'NIT',
+    nit: '',
+    dv: '',
     taxRegime: 'RESPONSABLE_IVA',
-    address: 'Calle 100 # 15-20, Piso 5',
-    city: 'Bogotá D.C.',
-    department: 'Cundinamarca',
-    phone: '601 123 4567',
-    email: 'contabilidad@empresa.com.co',
-    legalRepresentative: 'Carlos Eduardo Ramírez',
-    legalRepDocument: '79123456',
-    accountantName: 'María Fernanda Gómez',
-    accountantCard: '123456-T'
+    address: '',
+    city: '',
+    department: '',
+    phone: '',
+    email: '',
+    legalRepresentative: '',
+    fiscalResponsibilities: '',
+    economicActivityCode: ''
   });
+  const [savingCompany, setSavingCompany] = useState(false);
+
+  // Periods State
+  const [periodYear, setPeriodYear] = useState<number>(new Date().getFullYear());
+
+  // Consecutives State (real from /api/consecutives + /api/document-types)
+  const [consecutives, setConsecutives] = useState<any[]>([]);
+  const [docTypes, setDocTypes] = useState<any[]>([]);
+  const [showConsecutiveModal, setShowConsecutiveModal] = useState(false);
+  const [consecutiveForm, setConsecutiveForm] = useState({
+    id: null as number | null,
+    documentTypeId: '',
+    prefix: '',
+    initialNumber: 1,
+    currentNumber: 1,
+    finalNumber: '',
+    fiscalYear: '',
+    isActive: true
+  });
+
+  // System Context State (real from /api/config/accounting-context)
+  const [systemContext, setSystemContext] = useState<{ engine: string; company: string; period: string } | null>(null);
 
   const loadUsersAndRoles = async () => {
     try {
@@ -110,10 +135,45 @@ export default function SettingsPage() {
     }
   };
 
-  const loadPeriods = async () => {
+  const loadCompany = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/periods');
+      const res = await fetch('/api/companies');
+      if (res.ok) {
+        const json = await res.json();
+        const c = (json.data || [])[0];
+        if (c) {
+          setCompanyData({
+            id: c.id ?? null,
+            code: c.code || 'EMP-01',
+            businessName: c.businessName || '',
+            tradeName: c.tradeName || '',
+            documentType: c.documentType || 'NIT',
+            nit: c.documentNumber || '',
+            dv: c.verificationDigit || '',
+            taxRegime: c.taxRegime || 'RESPONSABLE_IVA',
+            address: c.address || '',
+            city: c.city || '',
+            department: c.state || '',
+            phone: c.phone || '',
+            email: c.email || '',
+            legalRepresentative: c.legalRepresentative || '',
+            fiscalResponsibilities: c.fiscalResponsibilities || '',
+            economicActivityCode: c.economicActivityCode || ''
+          });
+        }
+      }
+    } catch (e) {
+      console.error('Error cargando empresa:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadPeriods = async (targetYear = periodYear) => {
+    try {
+      setLoading(true);
+      const res = await fetch(`/api/periods?year=${targetYear}`);
       if (res.ok) {
         const json = await res.json();
         setPeriods(json.data || json || []);
@@ -125,13 +185,52 @@ export default function SettingsPage() {
     }
   };
 
+  const loadConsecutives = async () => {
+    try {
+      setLoading(true);
+      const [resCons, resTypes] = await Promise.all([
+        fetch('/api/consecutives'),
+        fetch('/api/document-types')
+      ]);
+      if (resCons.ok) {
+        const json = await resCons.json();
+        setConsecutives(json.data || []);
+      }
+      if (resTypes.ok) {
+        const json = await resTypes.json();
+        setDocTypes(json.data || []);
+      }
+    } catch (e) {
+      console.error('Error cargando consecutivos:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadSystemContext = async () => {
+    try {
+      const res = await fetch('/api/config/accounting-context');
+      if (res.ok) {
+        setSystemContext(await res.json());
+      }
+    } catch (e) {
+      console.error('Error cargando contexto del sistema:', e);
+    }
+  };
+
   useEffect(() => {
     if (activeTab === 'USERS') {
       loadUsersAndRoles();
+    } else if (activeTab === 'COMPANY') {
+      loadCompany();
     } else if (activeTab === 'PERIODS') {
-      loadPeriods();
+      loadPeriods(periodYear);
+    } else if (activeTab === 'CONSECUTIVES') {
+      loadConsecutives();
+    } else if (activeTab === 'SYSTEM') {
+      loadSystemContext();
     }
-  }, [activeTab]);
+  }, [activeTab, periodYear]);
 
   const handleOpenUserModal = (user?: UserItem) => {
     if (user) {
@@ -244,17 +343,89 @@ export default function SettingsPage() {
     }
   };
 
-  const handleTogglePeriod = async (periodId: string, currentStatus: string) => {
-    const isClosing = currentStatus === 'OPEN';
-    const action = isClosing ? 'cerrar' : 'reabrir';
-    if (!confirm(`¿Desea ${action} este período fiscal?`)) return;
-
+  const handleSaveCompany = async () => {
     try {
-      const endpoint = isClosing ? '/api/periods/close' : '/api/periods/reopen';
-      const res = await fetch(endpoint, {
+      setSavingCompany(true);
+      const res = await fetch('/api/companies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ periodId })
+        body: JSON.stringify({
+          id: companyData.id,
+          code: companyData.code || 'EMP-01',
+          businessName: companyData.businessName,
+          tradeName: companyData.tradeName,
+          documentType: companyData.documentType || 'NIT',
+          documentNumber: companyData.nit,
+          verificationDigit: companyData.dv,
+          taxRegime: companyData.taxRegime,
+          address: companyData.address,
+          city: companyData.city,
+          state: companyData.department,
+          phone: companyData.phone,
+          email: companyData.email,
+          legalRepresentative: companyData.legalRepresentative,
+          fiscalResponsibilities: companyData.fiscalResponsibilities,
+          economicActivityCode: companyData.economicActivityCode,
+          isActive: true
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        alert('✅ Datos de la empresa guardados en la base de datos.');
+        loadCompany();
+      } else {
+        alert(`❌ Error al guardar empresa:\n${data.message || data.error || `HTTP ${res.status}`}`);
+      }
+    } catch (e: any) {
+      alert(`❌ Error de conexión al guardar empresa:\n${e?.message || e}`);
+    } finally {
+      setSavingCompany(false);
+    }
+  };
+
+  const handleOpenPeriod = async (year: number, month: number) => {
+    try {
+      const res = await fetch('/api/periods', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, status: 'OPEN' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        loadPeriods(year);
+      } else {
+        alert(`❌ Error al abrir período ${year}-${month}:\n${data.message || data.error || `HTTP ${res.status}`}`);
+      }
+    } catch (e: any) {
+      alert(`❌ Error de conexión:\n${e?.message || e}`);
+    }
+  };
+
+  const handleOpenAllPeriods = async (year: number) => {
+    if (!confirm(`¿Desea abrir los 12 meses del año ${year} que aún no tienen apertura?`)) return;
+    const existingMonths = new Set(periods.map((p: any) => Number(p.month)));
+    for (let m = 1; m <= 12; m++) {
+      if (!existingMonths.has(m)) {
+        await fetch('/api/periods', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ year, month: m, status: 'OPEN' })
+        });
+      }
+    }
+    loadPeriods(year);
+  };
+
+  const handleTogglePeriod = async (year: number, month: number, currentStatus: string) => {
+    const isClosing = currentStatus === 'OPEN';
+    const action = isClosing ? 'CLOSE' : 'REOPEN';
+    if (!confirm(`¿Desea ${isClosing ? 'cerrar' : 'reabrir'} el período ${year}-${String(month).padStart(2, '0')}?`)) return;
+
+    try {
+      const res = await fetch('/api/periods/close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, action })
       });
 
       let data: any = {};
@@ -265,10 +436,66 @@ export default function SettingsPage() {
         data = { error: rawText || `Error HTTP ${res.status}` };
       }
 
-      if (res.ok && (data.success !== false)) {
-        loadPeriods();
+      if (res.ok && data.success !== false) {
+        loadPeriods(year);
       } else {
         alert(`❌ Error al cambiar estado del período:\n${data.message || data.error || 'Operación fallida'}`);
+      }
+    } catch (e: any) {
+      alert(`❌ Error de conexión:\n${e?.message || e}`);
+    }
+  };
+
+  const handleOpenConsecutiveModal = (item?: any) => {
+    if (item) {
+      setConsecutiveForm({
+        id: item.id,
+        documentTypeId: String(item.documentTypeId || ''),
+        prefix: item.prefix || '',
+        initialNumber: Number(item.initialNumber || 1),
+        currentNumber: Number(item.currentNumber || 1),
+        finalNumber: item.finalNumber ? String(item.finalNumber) : '',
+        fiscalYear: item.fiscalYear && Number(item.fiscalYear) > 0 ? String(item.fiscalYear) : '',
+        isActive: item.isActive !== false
+      });
+    } else {
+      setConsecutiveForm({
+        id: null,
+        documentTypeId: docTypes[0]?.id ? String(docTypes[0].id) : '',
+        prefix: '',
+        initialNumber: 1,
+        currentNumber: 1,
+        finalNumber: '',
+        fiscalYear: '',
+        isActive: true
+      });
+    }
+    setShowConsecutiveModal(true);
+  };
+
+  const handleSaveConsecutive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/consecutives', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: consecutiveForm.id,
+          documentTypeId: Number(consecutiveForm.documentTypeId),
+          prefix: consecutiveForm.prefix.trim() || null,
+          initialNumber: Number(consecutiveForm.initialNumber || 1),
+          currentNumber: Number(consecutiveForm.currentNumber || 1),
+          finalNumber: consecutiveForm.finalNumber ? Number(consecutiveForm.finalNumber) : null,
+          fiscalYear: consecutiveForm.fiscalYear ? Number(consecutiveForm.fiscalYear) : 0,
+          isActive: consecutiveForm.isActive
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setShowConsecutiveModal(false);
+        loadConsecutives();
+      } else {
+        alert(`❌ Error al guardar consecutivo:\n${data.message || data.error || `HTTP ${res.status}`}`);
       }
     } catch (e: any) {
       alert(`❌ Error de conexión:\n${e?.message || e}`);
@@ -716,11 +943,12 @@ export default function SettingsPage() {
               <p className="text-xs text-slate-500">Datos que se desplegarán en encabezados de libros oficiales y estados financieros</p>
             </div>
             <button
-              onClick={() => alert('¡Datos de la empresa actualizados exitosamente!')}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-xl hover:bg-blue-700 shadow-sm shadow-blue-500/20"
+              onClick={handleSaveCompany}
+              disabled={savingCompany}
+              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-xl hover:bg-blue-700 disabled:opacity-50 shadow-sm shadow-blue-500/20"
             >
               <Save className="w-4 h-4" />
-              <span>Guardar Configuración</span>
+              <span>{savingCompany ? 'Guardando...' : 'Guardar Configuración'}</span>
             </button>
           </div>
 
@@ -820,11 +1048,11 @@ export default function SettingsPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Contador Público / Tarjeta Profesional</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Correo Corporativo</label>
               <input
-                type="text"
-                value={`${companyData.accountantName} (T.P. ${companyData.accountantCard})`}
-                onChange={(e) => setCompanyData({ ...companyData, accountantName: e.target.value })}
+                type="email"
+                value={companyData.email}
+                onChange={(e) => setCompanyData({ ...companyData, email: e.target.value })}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -835,17 +1063,31 @@ export default function SettingsPage() {
       {/* Tab: PERÍODOS */}
       {activeTab === 'PERIODS' && (
         <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h3 className="text-base font-bold text-slate-900">Períodos Fiscales Contables</h3>
-              <p className="text-xs text-slate-500">Apertura, bloqueo de meses y proceso automatizado de cierre de cuentas de resultado</p>
+              <p className="text-xs text-slate-500">Apertura real en base de datos, bloqueo de meses y cierre anual</p>
             </div>
-            <button
-              onClick={handleRunAnnualClose}
-              className="px-4 py-2 bg-purple-600 text-white text-xs font-semibold rounded-xl hover:bg-purple-700 shadow-sm"
-            >
-              Ejecutar Cierre Anual Fiscal (CZ)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                value={periodYear}
+                onChange={(e) => setPeriodYear(Number(e.target.value) || new Date().getFullYear())}
+                className="w-24 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900"
+              />
+              <button
+                onClick={() => handleOpenAllPeriods(periodYear)}
+                className="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-xl hover:bg-blue-700 shadow-sm"
+              >
+                Abrir Año {periodYear}
+              </button>
+              <button
+                onClick={handleRunAnnualClose}
+                className="px-4 py-2 bg-purple-600 text-white text-xs font-semibold rounded-xl hover:bg-purple-700 shadow-sm"
+              >
+                Ejecutar Cierre Anual Fiscal (CZ)
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -855,57 +1097,56 @@ export default function SettingsPage() {
                   <th className="py-2.5 px-4">Año</th>
                   <th className="py-2.5 px-4">Mes</th>
                   <th className="py-2.5 px-4">Nombre del Período</th>
-                  <th className="py-2.5 px-4 text-center">Estado</th>
+                  <th className="py-2.5 px-4 text-center">Estado en BD</th>
                   <th className="py-2.5 px-4 text-right">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {periods.length === 0 ? (
-                  Array.from({ length: 12 }).map((_, idx) => {
-                    const monthNum = idx + 1;
-                    const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-                    return (
-                      <tr key={idx} className="hover:bg-slate-50 font-mono">
-                        <td className="py-2.5 px-4 font-bold">2026</td>
-                        <td className="py-2.5 px-4">{monthNum.toString().padStart(2, '0')}</td>
-                        <td className="py-2.5 px-4 font-sans font-medium">{months[idx]} 2026</td>
-                        <td className="py-2.5 px-4 text-center">
+                {Array.from({ length: 12 }).map((_, idx) => {
+                  const monthNum = idx + 1;
+                  const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+                  const realPeriod = periods.find((p: any) => Number(p.month) === monthNum && Number(p.year) === periodYear);
+                  const status = realPeriod?.status || 'UNOPENED';
+                  return (
+                    <tr key={monthNum} className="hover:bg-slate-50 font-mono">
+                      <td className="py-2.5 px-4 font-bold">{periodYear}</td>
+                      <td className="py-2.5 px-4">{monthNum.toString().padStart(2, '0')}</td>
+                      <td className="py-2.5 px-4 font-sans font-medium">{months[idx]} {periodYear}</td>
+                      <td className="py-2.5 px-4 text-center">
+                        {status === 'OPEN' ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             Abierto
                           </span>
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-sans">
-                          <button className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-[11px] font-bold">
-                            Cerrar Mes
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  periods.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50 font-mono">
-                      <td className="py-2.5 px-4 font-bold">{p.year}</td>
-                      <td className="py-2.5 px-4">{p.month}</td>
-                      <td className="py-2.5 px-4 font-sans font-medium">{p.name}</td>
-                      <td className="py-2.5 px-4 text-center">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          p.status === 'OPEN' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                        }`}>
-                          {p.status === 'OPEN' ? 'Abierto' : 'Cerrado'}
-                        </span>
+                        ) : status === 'CLOSED' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                            Cerrado
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            Sin apertura
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 text-right font-sans">
-                        <button
-                          onClick={() => handleTogglePeriod(p.id, p.status)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-[11px] font-bold"
-                        >
-                          {p.status === 'OPEN' ? 'Cerrar Mes' : 'Reabrir'}
-                        </button>
+                        {status === 'UNOPENED' ? (
+                          <button
+                            onClick={() => handleOpenPeriod(periodYear, monthNum)}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-[11px] font-bold"
+                          >
+                            Abrir Mes
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleTogglePeriod(periodYear, monthNum, status)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-[11px] font-bold"
+                          >
+                            {status === 'OPEN' ? 'Cerrar Mes' : 'Reabrir'}
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  ))
-                )}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -915,34 +1156,156 @@ export default function SettingsPage() {
       {/* Tab: CONSECUTIVOS */}
       {activeTab === 'CONSECUTIVES' && (
         <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">Consecutivos de Documentos Contables</h3>
-            <p className="text-xs text-slate-500">Configuración de prefijos, numeración actual y secuencia automática</p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Consecutivos de Documentos Contables</h3>
+              <p className="text-xs text-slate-500">Configuración real en base de datos de prefijos, numeración inicial/actual y año fiscal</p>
+            </div>
+            <button
+              onClick={() => handleOpenConsecutiveModal()}
+              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-xs font-bold rounded-xl hover:bg-blue-700 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Consecutivo</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[
-              { code: 'CC', name: 'Comprobante Contable / Diario', prefix: 'CC-', current: 105 },
-              { code: 'CI', name: 'Recibo de Caja / Ingreso', prefix: 'CI-', current: 48 },
-              { code: 'CE', name: 'Comprobante de Egreso / Pago', prefix: 'CE-', current: 62 },
-              { code: 'FV', name: 'Factura de Venta', prefix: 'FV-', current: 310 },
-              { code: 'FC', name: 'Factura de Compra', prefix: 'FC-', current: 180 },
-              { code: 'NC', name: 'Nota Crédito', prefix: 'NC-', current: 12 },
-              { code: 'ND', name: 'Nota Débito', prefix: 'ND-', current: 5 },
-              { code: 'DP', name: 'Depreciación Periódica', prefix: 'DP-', current: 1 }
-            ].map((doc) => (
-              <div key={doc.code} className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-xs text-slate-900 block">{doc.code} - {doc.name}</span>
-                  <span className="text-[11px] text-slate-500 font-mono">Prefijo: {doc.prefix}</span>
+          {consecutives.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-2xl">
+              No hay consecutivos registrados en base de datos todavía. Usa <strong>Nuevo Consecutivo</strong> para crear el primero (crea los Tipos de Comprobante primero en <em>Maestros y Parámetros</em> si la lista está vacía).
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {consecutives.map((doc: any) => (
+                <div key={doc.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                  <div>
+                    <span className="font-bold text-xs text-slate-900 block">
+                      {doc.documentTypeCode} - {doc.documentTypeName} ({doc.fiscalYear && Number(doc.fiscalYear) > 0 ? doc.fiscalYear : 'General'})
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      Prefijo: {doc.prefix || 'N/A'} • Inicial: {doc.initialNumber} {doc.finalNumber ? `• Final: ${doc.finalNumber}` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="text-right font-mono">
+                      <span className="text-[10px] text-slate-400 block font-semibold">NÚMERO ACTUAL</span>
+                      <span className="text-sm font-bold text-blue-700">#{doc.currentNumber}</span>
+                    </div>
+                    <button
+                      onClick={() => handleOpenConsecutiveModal(doc)}
+                      className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-blue-600 hover:border-blue-300"
+                      title="Editar consecutivo"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="text-right font-mono">
-                  <span className="text-[10px] text-slate-400 block font-semibold">SIGUIENTE NÚMERO</span>
-                  <span className="text-sm font-bold text-blue-700">#{doc.current + 1}</span>
+              ))}
+            </div>
+          )}
+
+          {showConsecutiveModal && (
+            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+                <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-slate-900">
+                    {consecutiveForm.id ? 'Editar Consecutivo' : 'Nuevo Consecutivo'}
+                  </h4>
+                  <button onClick={() => setShowConsecutiveModal(false)} className="text-slate-400 hover:text-slate-600">
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
+                <form onSubmit={handleSaveConsecutive} className="p-5 space-y-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Tipo de Documento</label>
+                    <select
+                      required
+                      value={consecutiveForm.documentTypeId}
+                      onChange={(e) => setConsecutiveForm({ ...consecutiveForm, documentTypeId: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    >
+                      <option value="">Seleccione...</option>
+                      {docTypes.map((dt: any) => (
+                        <option key={dt.id} value={dt.id}>
+                          {dt.code} - {dt.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Prefijo</label>
+                      <input
+                        type="text"
+                        value={consecutiveForm.prefix}
+                        onChange={(e) => setConsecutiveForm({ ...consecutiveForm, prefix: e.target.value })}
+                        placeholder="CC-"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Año Fiscal (opc.)</label>
+                      <input
+                        type="number"
+                        value={consecutiveForm.fiscalYear}
+                        onChange={(e) => setConsecutiveForm({ ...consecutiveForm, fiscalYear: e.target.value })}
+                        placeholder="Opcional (General)"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Inicial</label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={consecutiveForm.initialNumber}
+                        onChange={(e) => setConsecutiveForm({ ...consecutiveForm, initialNumber: Number(e.target.value) })}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Actual</label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={consecutiveForm.currentNumber}
+                        onChange={(e) => setConsecutiveForm({ ...consecutiveForm, currentNumber: Number(e.target.value) })}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Final (opc.)</label>
+                      <input
+                        type="number"
+                        value={consecutiveForm.finalNumber}
+                        onChange={(e) => setConsecutiveForm({ ...consecutiveForm, finalNumber: e.target.value })}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowConsecutiveModal(false)}
+                      className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700"
+                    >
+                      Guardar Consecutivo
+                    </button>
+                  </div>
+                </form>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -951,7 +1314,7 @@ export default function SettingsPage() {
         <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-6">
           <div>
             <h3 className="text-base font-bold text-slate-900">Infraestructura y Aislamiento de Motores</h3>
-            <p className="text-xs text-slate-500">Verificación del entorno de ejecución, puerto y aislamiento de datos</p>
+            <p className="text-xs text-slate-500">Verificación en tiempo real del entorno de ejecución, motor activo y aislamiento de datos</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -960,8 +1323,12 @@ export default function SettingsPage() {
                 <Database className="w-4 h-4 text-blue-600" />
                 <span>Motor Activo de Base de Datos</span>
               </div>
-              <p className="text-sm font-mono font-bold text-blue-800">PostgreSQL Local (Korex_contabilidad_pg)</p>
-              <p className="text-xs text-blue-700">Puerto de Operación: 3003 • 100% Autónomo e Independiente</p>
+              <p className="text-sm font-mono font-bold text-blue-800">
+                {systemContext?.engine || 'Verificando motor...'}
+              </p>
+              <p className="text-xs text-blue-700">
+                Empresa: {systemContext?.company || 'N/A'} • Período: {systemContext?.period || 'N/A'}
+              </p>
             </div>
 
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">

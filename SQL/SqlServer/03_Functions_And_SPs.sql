@@ -454,3 +454,43 @@ BEGIN
     );
 END;
 GO
+
+CREATE OR ALTER PROCEDURE [dbo].[spConsecutiveGuardar]
+    @p_id INT = NULL,
+    @p_doc_type_id INT,
+    @p_prefix NVARCHAR(20) = NULL,
+    @p_current_number INT = 1,
+    @p_initial_number INT = 1,
+    @p_final_number INT = NULL,
+    @p_fiscal_year INT,
+    @p_is_active BIT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        INSERT INTO [dbo].[Consecutive] (
+            [documentTypeId], [prefix], [currentNumber], [initialNumber],
+            [finalNumber], [fiscalYear], [isActive], [createdAt], [updatedAt]
+        ) VALUES (
+            @p_doc_type_id, @p_prefix, ISNULL(@p_current_number, 1), ISNULL(@p_initial_number, 1),
+            @p_final_number, @p_fiscal_year, ISNULL(@p_is_active, 1),
+            GETDATE(), GETDATE()
+        );
+    END
+    ELSE
+    BEGIN
+        UPDATE [dbo].[Consecutive]
+        SET
+            [documentTypeId] = @p_doc_type_id,
+            [prefix] = @p_prefix,
+            [currentNumber] = ISNULL(@p_current_number, [currentNumber]),
+            [initialNumber] = ISNULL(@p_initial_number, [initialNumber]),
+            [finalNumber] = @p_final_number,
+            [fiscalYear] = @p_fiscal_year,
+            [isActive] = ISNULL(@p_is_active, [isActive]),
+            [updatedAt] = GETDATE()
+        WHERE [id] = @p_id;
+    END
+END;
+GO

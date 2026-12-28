@@ -39,8 +39,8 @@ interface JournalEntryLine {
 interface JournalEntry {
   id: string;
   entryNumber: string;
-  entryType: string;
-  date: string;
+  documentTypeCode: string;
+  entryDate: string;
   concept: string;
   status: 'DRAFT' | 'POSTED' | 'ANNULLED';
   totalDebit: number;
@@ -410,11 +410,11 @@ export default function JournalEntriesPage() {
                     </td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                        {item.entryType}
+                        {item.documentTypeCode || '-'}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-600 font-mono">
-                      {item.date ? new Date(item.date).toLocaleDateString('es-CO') : '-'}
+                      {item.entryDate ? new Date(item.entryDate).toLocaleDateString('es-CO', { timeZone: 'UTC' }) : '-'}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800 max-w-xs truncate">
                       {item.concept}

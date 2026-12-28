@@ -53,6 +53,16 @@ const MENU_ITEMS = [
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [context, setContext] = useState<{engine:string;company:string;detail:string;period:string;open:boolean} | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/config/accounting-context', {cache:'no-store',signal:controller.signal})
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (!controller.signal.aborted) setContext(data); })
+      .catch(() => { if (!controller.signal.aborted) setContext(null); });
+    return () => controller.abort();
+  }, []);
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState({
     name: 'Administrador del Sistema',
@@ -173,8 +183,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <MenuIcon className="w-5 h-5" />
             </button>
             <div>
-              <h2 className="text-sm font-bold text-slate-800 leading-tight">EMPRESA DEMO CONTABLE S.A.S.</h2>
-              <p className="text-[11px] text-slate-500">NIT: 900.123.456-8 • Régimen Ordinario</p>
+              <h2 className="text-sm font-bold text-slate-800 leading-tight">{context?.company || 'KOREX Contabilidad'}</h2>
+              <p className="text-[11px] text-slate-500">{context?.detail}</p>
             </div>
           </div>
 
@@ -182,13 +192,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {/* Indicador de Motor Activo */}
             <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200">
               <Database className="w-3.5 h-3.5 text-blue-600" />
-              <span>PostgreSQL Local</span>
+              <span>{context?.engine || 'Motor sin verificar'}</span>
             </div>
 
             {/* Período Fiscal */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
-              <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Año 2026 - Período Abierto</span>
+            <div className={'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ' + (context?.open ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200')}>
+              <Calendar className="w-3.5 h-3.5" />
+              <span>{context?.period || 'Período sin verificar'}</span>
             </div>
           </div>
         </header>

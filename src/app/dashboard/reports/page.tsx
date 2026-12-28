@@ -21,6 +21,19 @@ export default function ReportsPage() {
   const [endDate, setEndDate] = useState('2026-12-31');
   const [reportData, setReportData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [companyInfo, setCompanyInfo] = useState<{ company: string; detail: string }>({
+    company: 'Cargando empresa...',
+    detail: ''
+  });
+
+  useEffect(() => {
+    fetch('/api/config/accounting-context')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setCompanyInfo({ company: d.company || 'Sin empresa', detail: d.detail || '' });
+      })
+      .catch(() => {});
+  }, []);
 
   const loadReport = async () => {
     try {
@@ -142,8 +155,8 @@ export default function ReportsPage() {
       <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-6">
         {/* Printable Header */}
         <div className="text-center pb-6 border-b border-slate-200 space-y-1">
-          <h2 className="text-lg font-bold text-slate-900 uppercase tracking-wide">EMPRESA DEMO CONTABLE S.A.S.</h2>
-          <p className="text-xs text-slate-500 font-mono">NIT: 900.123.456-8</p>
+          <h2 className="text-lg font-bold text-slate-900 uppercase tracking-wide">{companyInfo.company}</h2>
+          <p className="text-xs text-slate-500 font-mono">{companyInfo.detail || 'NIT no configurado'}</p>
           <h3 className="text-sm font-bold text-blue-700 uppercase mt-2">
             {reportType === 'BALANCE_SHEET'
               ? 'ESTADO DE SITUACIÓN FINANCIERA (BALANCE GENERAL NIIF)'

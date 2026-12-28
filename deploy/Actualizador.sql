@@ -1,6 +1,6 @@
 -- ============================================================================
 -- KOREX_CONTABILIDAD - SCRIPT CONSOLIDADO DE ACTUALIZACION (POSTGRESQL)
--- GENERADO AUTOMATICAMENTE: 2026-12-04T17:58:59.854Z
+-- GENERADO AUTOMATICAMENTE: 2026-12-28T21:39:09.226Z
 -- ============================================================================
 
 -- --- TABLA: 01_Accounting_Masters_Tables.sql ---
@@ -895,6 +895,14 @@ CREATE INDEX IF NOT EXISTS "IntegrationTransaction_endpointCode_idx" ON public."
 CREATE INDEX IF NOT EXISTS "IntegrationTransaction_direction_idx" ON public."IntegrationTransaction"("direction");
 CREATE INDEX IF NOT EXISTS "IntegrationTransaction_status_idx" ON public."IntegrationTransaction"("status");
 CREATE INDEX IF NOT EXISTS "IntegrationTransaction_createdAt_idx" ON public."IntegrationTransaction"("createdAt");
+
+
+-- --- TABLA: 07_AgencyReceipt.sql ---
+CREATE TABLE IF NOT EXISTS public."AgencyReceipt" (
+ reference varchar(40) PRIMARY KEY,
+ fingerprint varchar(64) NOT NULL,
+ journal integer NOT NULL UNIQUE REFERENCES public."JournalEntry"(id)
+);
 
 
 -- --- SEMILLAS: 02_Accounting_Seeds.sql ---

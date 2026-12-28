@@ -355,6 +355,20 @@ export default function ThirdPartiesPage() {
   const addSubdivision = (type: 'CUSTOMER' | 'SUPPLIER') => {
     const count = subdivisions.filter((s) => s.subdivisionType === type).length + 1;
     const base = emptySubdivision(type, count);
+    const docNum = (formData.documentNumber || '').trim();
+    const fullName =
+      formData.personType === 'NATURAL'
+        ? [formData.firstName, formData.secondName, formData.firstLastName, formData.secondLastName]
+            .filter(Boolean)
+            .join(' ')
+            .trim()
+        : (formData.businessName || formData.tradeName || '').trim();
+    if (docNum) {
+      base.code = count === 1 ? docNum : `${docNum}-${String(count).padStart(2, '0')}`;
+    }
+    if (fullName) {
+      base.name = fullName;
+    }
     base.branchAddress = formData.address;
     base.city = formData.city;
     base.municipalityCode = formData.municipalityCode;

@@ -1,6 +1,6 @@
 -- ============================================================================
 -- KOREX_CONTABILIDAD - SCRIPT CONSOLIDADO DE ACTUALIZACION (SQL SERVER)
--- GENERADO AUTOMATICAMENTE: 2026-12-04T17:59:01.109Z
+-- GENERADO AUTOMATICAMENTE: 2026-12-28T21:39:11.005Z
 -- ============================================================================
 
 -- --- OBJETO T-SQL: 01_Accounting_Masters_Tables.sql ---
@@ -1073,6 +1073,46 @@ BEGIN
         ISNULL(@p_status, 'SUCCESS'), @p_input_data, @p_output_data, @p_tech_message, @p_functional_message,
         @p_stack_trace, @p_affected_id, GETDATE()
     );
+END;
+GO
+
+CREATE OR ALTER PROCEDURE [dbo].[spConsecutiveGuardar]
+    @p_id INT = NULL,
+    @p_doc_type_id INT,
+    @p_prefix NVARCHAR(20) = NULL,
+    @p_current_number INT = 1,
+    @p_initial_number INT = 1,
+    @p_final_number INT = NULL,
+    @p_fiscal_year INT,
+    @p_is_active BIT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @p_id IS NULL OR @p_id = 0
+    BEGIN
+        INSERT INTO [dbo].[Consecutive] (
+            [documentTypeId], [prefix], [currentNumber], [initialNumber],
+            [finalNumber], [fiscalYear], [isActive], [createdAt], [updatedAt]
+        ) VALUES (
+            @p_doc_type_id, @p_prefix, ISNULL(@p_current_number, 1), ISNULL(@p_initial_number, 1),
+            @p_final_number, @p_fiscal_year, ISNULL(@p_is_active, 1),
+            GETDATE(), GETDATE()
+        );
+    END
+    ELSE
+    BEGIN
+        UPDATE [dbo].[Consecutive]
+        SET
+            [documentTypeId] = @p_doc_type_id,
+            [prefix] = @p_prefix,
+            [currentNumber] = ISNULL(@p_current_number, [currentNumber]),
+            [initialNumber] = ISNULL(@p_initial_number, [initialNumber]),
+            [finalNumber] = @p_final_number,
+            [fiscalYear] = @p_fiscal_year,
+            [isActive] = ISNULL(@p_is_active, [isActive]),
+            [updatedAt] = GETDATE()
+        WHERE [id] = @p_id;
+    END
 END;
 GO
 
@@ -2268,6 +2308,17 @@ BEGIN
     CREATE INDEX IX_IntegrationTransaction_status ON dbo.[IntegrationTransaction]([status]);
     CREATE INDEX IX_IntegrationTransaction_createdAt ON dbo.[IntegrationTransaction]([createdAt]);
 END;
+
+GO
+
+-- --- OBJETO T-SQL: 13_AgencyReceipt.sql ---
+IF OBJECT_ID('dbo.AgencyReceipt','U') IS NULL
+CREATE TABLE dbo.AgencyReceipt (
+ reference varchar(40) PRIMARY KEY,
+ fingerprint varchar(64) NOT NULL,
+ journal int NOT NULL UNIQUE REFERENCES dbo.JournalEntry(id)
+);
+GO
 
 GO
 
