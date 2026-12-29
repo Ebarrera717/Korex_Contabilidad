@@ -84,7 +84,7 @@ export const MANUAL_MODULES: ManualModule[] = [
             {
                 id: 'terceros',
                 title: 'Maestro de Terceros, Subdivisiones (Clientes / Proveedores) y FE DIAN',
-                description: 'Gestión unificada del Tercero general (información básica, tributaria, Facturación Electrónica y Exógena DIAN) con múltiples Clientes y Proveedores asignados en la misma pantalla.',
+                description: 'Cada subdivisión de cliente requiere un vendedor asignado. Gestión unificada del Tercero general (información básica, tributaria, Facturación Electrónica y Exógena DIAN) con múltiples Clientes y Proveedores asignados en la misma pantalla.',
                 technicalDetails: [
                     'Cálculo de Dígito de Verificación DIAN Módulo 11 (src/lib/dian-utils.ts).',
                     'Campos mínimos de FE y Exógena Colombia: Nombre Comercial, Correo FE, CIIU, Matrícula Mercantil, Códigos DANE (Depto/Mpio), Código Postal, Responsabilidades Fiscales.',
@@ -95,7 +95,7 @@ export const MANUAL_MODULES: ManualModule[] = [
             {
                 id: 'parametros-catalogo',
                 title: 'Parámetros Contables y Fiscales Editables',
-                description: 'Catálogo maestro parametrizable para crear y modificar Tipos de Documento, Regímenes Tributarios, Responsabilidades Fiscales DIAN, Actividades CIIU y Condiciones de Pago.',
+                description: 'Catálogo maestro parametrizable para crear y modificar Tipos de Documento, Regímenes Tributarios, Responsabilidades Fiscales DIAN, Actividades CIIU, Condiciones de Pago y Vendedores.',
                 technicalDetails: [
                     'Tabla AccountingCatalogParameter y SP spCatalogParameterGuardar en PostgreSQL y SQL Server.',
                     'Endpoint /api/catalog-parameters y componente CatalogParametersModal integrado en Terceros.'

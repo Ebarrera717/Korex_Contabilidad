@@ -110,6 +110,7 @@ export const lessons: Record<string, Lesson> = {
     title: 'Plan único de cuentas',
     steps: [
       'Busca el código antes de usar Nueva Cuenta PUC.',
+      'Selecciona el Tipo de Cuenta y revisa las reglas que se completan automáticamente. Si aparece Exige Vendedor, confirma que corresponda a la operación antes de guardar.',
       'Comprueba la cuenta superior, la naturaleza y si admite movimientos antes de guardar.',
     ],
     example: [
@@ -123,6 +124,7 @@ export const lessons: Record<string, Lesson> = {
     title: 'Clientes y proveedores',
     steps: [
       'Busca el documento antes de crear una ficha.',
+      'En Subdivisiones, selecciona Vendedor Asignado para cada cliente. Si falta alguno, el sistema impide guardar. Revisa el catálogo en Parámetros > Vendedores.',
       'Compara tipo de documento, identificación, dígito de verificación y datos fiscales con el soporte.',
     ],
     example: [
@@ -138,10 +140,11 @@ export const lessons: Record<string, Lesson> = {
   },
   'parametros-catalogo': {
     screen: 'parameters',
-    title: 'Parámetros fiscales',
+    title: 'Parámetros fiscales y vendedores',
     steps: [
       'Abre Parámetros DIAN y Fiscales y elige el catálogo que vas a revisar.',
       'Contrasta el código y la descripción con la fuente vigente antes de guardar.',
+      'Para dar de alta a un vendedor, abre Vendedores en Parámetros. Comprueba que no exista, completa Código y Nombre Completo, pulsa Guardar Vendedor y verifica el registro en el catálogo.',
     ],
     example: [
       'Busca la actividad económica de un tercero en Actividades CIIU.',
