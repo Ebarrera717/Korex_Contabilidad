@@ -2868,12 +2868,12 @@ BEGIN
             COALESCE(SUM(ji.debit), 0) AS deb,
             COALESCE(SUM(ji.credit), 0) AS cred
         FROM public."Account" a
-        LEFT JOIN public."Account" child ON child.code LIKE a.code || '%' AND child."allowsMovement" = TRUE
-        LEFT JOIN public."JournalEntryItem" ji ON ji."accountId" = child.id
-        LEFT JOIN public."JournalEntry" j ON j.id = ji."journalEntryId" 
+        LEFT JOIN public."Account" child ON LEFT(child.code, LENGTH(a.code)) = a.code AND child."allowsMovement" = TRUE
+        JOIN public."JournalEntryItem" ji ON ji."accountId" = child.id
+        JOIN public."JournalEntry" j ON j.id = ji."journalEntryId"
              AND j."companyId" = p_company_id 
              AND j.status = 'POSTED' 
-             AND j."entryDate" <= p_cutoff_date
+             AND j."entryDate" <= (p_cutoff_date AT TIME ZONE 'UTC')
         WHERE SUBSTRING(a.code, 1, 1) IN ('1', '2', '3')
           AND a.level <= p_level
         GROUP BY a.code, a.name, a.level, a.nature
@@ -2883,7 +2883,7 @@ BEGIN
         acc_name AS "accountName",
         acc_level AS level,
         acc_nature AS nature,
-        acc_class AS class,
+        acc_class::varchar(20) AS class,
         deb AS "totalDebit",
         cred AS "totalCredit",
         CASE 
@@ -3262,17 +3262,17 @@ BEGIN
     WHERE ji."accountId" = p_account_id
       AND j."companyId" = p_company_id
       AND j.status = 'POSTED'
-      AND j."entryDate" < p_start_date
+      AND j."entryDate" < (p_start_date AT TIME ZONE 'UTC')
       AND (p_third_party_id IS NULL OR ji."thirdPartyId" = p_third_party_id);
 
     RETURN QUERY
     SELECT 
-        j."entryDate",
+        j."entryDate" AT TIME ZONE 'UTC',
         j."entryNumber",
         ji."documentReference",
         t."documentNumber" AS "thirdPartyNit",
         t."fullName" AS "thirdPartyName",
-        COALESCE(ji.description, j.concept) AS description,
+        COALESCE(ji.description, j.concept)::text AS description,
         ji.debit,
         ji.credit,
         COALESCE(v_initial_balance, 0) + SUM(
@@ -3287,7 +3287,7 @@ BEGIN
     WHERE ji."accountId" = p_account_id
       AND j."companyId" = p_company_id
       AND j.status = 'POSTED'
-      AND j."entryDate" BETWEEN p_start_date AND p_end_date
+      AND j."entryDate" BETWEEN (p_start_date AT TIME ZONE 'UTC') AND (p_end_date AT TIME ZONE 'UTC')
       AND (p_third_party_id IS NULL OR ji."thirdPartyId" = p_third_party_id)
     ORDER BY j."entryDate" ASC, j.id ASC, ji.id ASC;
 END;

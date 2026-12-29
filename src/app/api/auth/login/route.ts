@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { encryptPassword, decryptPassword } from '@/lib/security';
+import { decryptPassword } from '@/lib/security';
 import { signSessionToken } from '@/lib/session-token';
 import { isSQLServerMode, getSQLServerConnection } from '@/lib/sqlserver';
 import { getStoredLicenseStatus } from '@/lib/license';
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     }
 
     let user: any = null;
-    let roleName = 'Administrador';
+    let roleName = '';
 
     // 1. Autenticación en modo SQL Server
     if (isSQLServerMode()) {
@@ -38,35 +38,8 @@ export async function POST(req: NextRequest) {
 
         user = result.recordset[0];
 
-        // Si no existe ningún usuario admin inicial en SQL Server, auto-crearlo
-        if (!user && (targetEmail === 'admin@korex.com.co' || targetEmail === 'ebarrera@zagencias.com' || targetEmail === 'ebarrrera@zagencias.com')) {
-          let roleRes = await pool.request()
-            .query("SELECT TOP 1 id, name FROM dbo.[Role] WHERE UPPER(name) LIKE '%SUPERADMIN%' OR UPPER(name) LIKE '%ADMIN%'");
-          
-          let roleId = roleRes.recordset[0]?.id;
-          if (!roleId) {
-            const newRole = await pool.request()
-              .input('name', 'SUPERADMINISTRADOR')
-              .input('desc', 'Super Administrador con control total del sistema y gestión de módulos del sitio')
-              .query("INSERT INTO dbo.[Role] ([name], [description]) OUTPUT INSERTED.id VALUES (@name, @desc)");
-            roleId = newRole.recordset[0]?.id;
-          }
-
-          const userName = targetEmail.includes('ebarr') ? 'Eduardo Barrera' : 'Administrador del Sistema';
-          const userPwd = targetEmail.includes('ebarr') ? encryptPassword('admin123') : encryptPassword('Admin123*');
-
-          const insertAdmin = await pool.request()
-            .input('name', userName)
-            .input('email', targetEmail)
-            .input('pwd', userPwd)
-            .input('roleId', roleId)
-            .input('active', 1)
-            .query("INSERT INTO dbo.[User] ([name], [email], [passwordHash], [roleId], [isActive]) OUTPUT INSERTED.* VALUES (@name, @email, @pwd, @roleId, @active)");
-          
-          user = insertAdmin.recordset[0];
-          roleName = 'SUPERADMINISTRADOR';
-        } else if (user) {
-          roleName = user.roleName || 'SUPERADMINISTRADOR';
+        if (user) {
+          roleName = user.roleName || '';
         }
 
         await pool.close();
@@ -81,57 +54,19 @@ export async function POST(req: NextRequest) {
         include: { role: true }
       });
 
-      if (!user && (targetEmail === 'admin@korex.com.co' || targetEmail === 'ebarrera@zagencias.com' || targetEmail === 'ebarrrera@zagencias.com')) {
-        let adminRole = await prisma.role.findFirst({
-          where: {
-            OR: [
-              { name: { contains: 'SUPERADMIN', mode: 'insensitive' } },
-              { name: { contains: 'ADMIN', mode: 'insensitive' } }
-            ]
-          }
-        });
-
-        if (!adminRole) {
-          adminRole = await prisma.role.create({
-            data: {
-              name: 'SUPERADMINISTRADOR',
-              description: 'Super Administrador con control total del sistema y gestión de módulos del sitio'
-            }
-          });
-        }
-
-        const userName = targetEmail.includes('ebarr') ? 'Eduardo Barrera' : 'Administrador del Sistema';
-        const userPwd = targetEmail.includes('ebarr') ? encryptPassword('admin123') : encryptPassword('Admin123*');
-
-        user = await prisma.user.create({
-          data: {
-            name: userName,
-            email: targetEmail,
-            passwordHash: userPwd,
-            roleId: adminRole.id,
-            isActive: true
-          },
-          include: { role: true }
-        });
-      }
-
       if (user) {
-        roleName = user.role?.name || 'SUPERADMINISTRADOR';
+        roleName = user.role?.name || '';
       }
     }
 
-    if (!user) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Usuario no encontrado o credenciales incorrectas',
-          detail: `No se encontró ninguna cuenta registrada con el correo '${targetEmail}'.`,
-          category: 'CREDENTIALS',
-          suggestion: '1. Verifique que el correo esté escrito correctamente.\n2. Si es la primera vez, use admin@korex.com.co con clave Admin123* o ebarrera@zagencias.com con admin123'
-        },
-        { status: 401 }
-      );
-    }
+    const invalidCredentials = () => NextResponse.json({
+      success: false,
+      message: 'Correo o contraseña incorrectos.',
+      category: 'CREDENTIALS',
+      suggestion: 'Verifique sus datos o consulte al administrador de su empresa.'
+    }, { status: 401 });
+
+    if (!user || !roleName) return invalidCredentials();
 
     if (user.isActive === false || user.isActive === 0) {
       return NextResponse.json(
@@ -160,20 +95,8 @@ export async function POST(req: NextRequest) {
       } catch {}
     }
 
-    if (!passwordMatches) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Contraseña incorrecta',
-          detail: 'La contraseña ingresada no coincide con el registro de seguridad de la cuenta.',
-          category: 'CREDENTIALS',
-          suggestion: '1. Verifique mayúsculas y caracteres especiales.\n2. Si olvidó su clave, solicite un restablecimiento al Administrador.'
-        },
-        { status: 401 }
-      );
-    }
+    if (!passwordMatches) return invalidCredentials();
 
-    // 4. Preparar Token firmado HMAC-SHA256 y Cookies
     const tokenPayload = {
       id: user.id,
       name: user.name,

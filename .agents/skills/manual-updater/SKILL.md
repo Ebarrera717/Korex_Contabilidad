@@ -1,85 +1,25 @@
 ---
 name: manual-updater
-description: Instrucciones y flujo obligatorio para actualizar el Manual de Funcionamiento del Sistema (src/data/manual/modules.ts) cada vez que se agregue o modifique un desarrollo en AgenciasNew
+description: Mantén el manual interactivo de Korex Contabilidad. Usa esta skill para auditar o documentar altas, cambios y retiros de pantallas, operaciones contables, permisos, informes, integraciones, parámetros, procedimientos y despliegues.
 ---
 
-# Flujo de Actualización Automática del Manual de Funcionamiento del Sistema
+# Manual operativo de Contabilidad
 
-Este Skill define las reglas obligatorias que la IA y los desarrolladores deben seguir **cada vez que se cree, modifique o agregue una nueva opción, tabla maestra, procedimiento (SP), endpoint API o pantalla en el proyecto AgenciasNew**.
+## Delimitar la entrega
 
----
+Trabaja exclusivamente en este repositorio. Examina el estado de Git, los cambios preparados y sin preparar, los archivos nuevos y, si corresponde, la diferencia con la base de la entrega. Identifica qué tarea cambia, a quién afecta, qué permiso requiere y qué operación permite verificarla. En auditorías de solo lectura informa de diferencias sin editar.
 
-## 1. Regla Obligatoria tras Finalizar un Desarrollo
+## Documentar en la misma entrega
 
-Al completar cualquier tarea que implique:
-* Crear o modificar una pantalla o pestaña del Dashboard (`src/app/dashboard/*`).
-* Crear una nueva tabla maestra o parámetro en el sistema (`SystemParameter`, `Master`, etc.).
-* Crear o modificar un Procedimiento Almacenado (`SQL/SP/` o `SQL/Function/`).
-* Crear o modificar una API Route (`src/app/api/*`).
+1. Localiza cada tema en `src/data/manual/modules.ts`. Conserva su identificador estable para mantener los enlaces. Para temas nuevos registra un identificador único en minúsculas con guiones, título, descripción y reglas aplicables. Reserva los detalles de implementación para la referencia técnica.
+2. En `src/data/manual/lessons.ts` usa el mismo identificador. Define `screen` con la ruta relativa al tablero, `title`, al menos dos instrucciones en `steps`, una pareja de situación y resultado en `example` y una o más parejas de pregunta y respuesta en `faq`. La interfaz añade el paso de apertura. Reproduce los rótulos reales y explica los campos, errores y efectos sobre saldos o documentos. Usa cantidades ficticias verificables. Distingue la consulta de una operación irreversible.
+3. Para cada pantalla, registra en `src/data/manual/screens.ts` la guía principal, el nombre de menú y las marcas como porcentajes de ancho y alto con su leyenda. Usa `home` para el tablero. Las guías de la misma pantalla se enlazan entre sí. Si una función desaparece, actualiza sus referencias y el flujo sustituto.
+4. Actualiza la captura de la vista inicial si cambió su aspecto. Usa componentes reales con datos simulados, sin secretos, identificaciones ni cifras reales. Guarda el contenido de la pantalla a 1280 × 600 en `public/manual/RUTA.webp`, sustituyendo las barras por guiones. Comprueba las marcas en tamaño normal y ampliado.
+5. Si cambia un proceso interno, explica cómo comprobar el efecto desde la aplicación. Evita prometer resultados que el flujo todavía no produce.
 
-**DEBE actualizarse inmediatamente el archivo de datos del manual**:
-👉 [`src/data/manual/modules.ts`](file:///f:/Proyectos/AgenciasNew/src/data/manual/modules.ts)
+## Verificar y entregar
 
----
-
-## 2. Estándar de Redacción: 100% Funcional (Sin Jerga Técnica)
-
-1. **PROHIBIDO incluir jerga técnica o código SQL en las descripciones del manual**:
-   * NO colocar nombres crudos de funciones SQL (ej. NO escribir `fnCotizacionListar()` o `spCotizacionesCrear`).
-   * NO mencionar cláusulas de código interno (ej. NO escribir `LEFT JOIN`, `HMAC-SHA256`, `XML XPath`, etc.).
-2. **Código Amigable Comercial**:
-   * Usar prefijos amigables como `COT-01`, `FAC-01`, `EJE-01`, `REP-01`, `LIC-01` o `MAE-01` a `MAE-XX`.
-3. **Lenguaje Operativo**:
-   * Escribir siempre en lenguaje descriptivo de negocio orientado al usuario final y administrador de la agencia.
-
----
-
-## 3. Estructura Obligatoria de Registro en `src/data/manual/modules.ts`
-
-Cada nuevo desarrollo u opción adicionada debe contar con la siguiente estructura completa:
-
-```typescript
-{
-    code: 'MAE-26',                          // Código amigable comercial
-    masterCode: 'NombreMasterBD',            // (Opcional) Código para filtrado automático con fnMasterList()
-    name: 'Nombre Claro de la Nueva Opción',
-    summary: 'Resumen ejecutivo de una línea sobre lo que realiza la opción.',
-    concept: 'Explicación detallada del funcionamiento, propósito contable/comercial y comportamiento.',
-    fields: [                                // Tabla de campos, botones y controles
-        { 
-            name: 'Nombre del Campo / Botón', 
-            type: 'Tipo de Control (Texto, Selector, Switch, Imagen, etc.)', 
-            description: 'Explicación de qué información requiere y qué hace al interactuar con él.' 
-        }
-    ],
-    businessRules: [                        // Reglas de negocio y restricciones
-        'Regla 1: Comportamiento o restricción de seguridad aplicable.'
-    ],
-    steps: [                                // Flujo operativo paso a paso
-        {
-            number: 1,
-            title: 'Título del Paso 1',
-            description: 'Explicación clara de cómo el usuario opera esta nueva función desde la pantalla.'
-        }
-    ]
-}
-```
-
----
-
-## 4. Clasificación por Módulos Registrados
-
-1. **`licensing`**: Licenciamiento y Seguridad (Exclusivo SUPERADMINISTRADOR).
-2. **`quotations`**: Cotizaciones, itinerarios, liquidaciones y clientes.
-3. **`invoices`**: Facturación de venta e integración Zeus ERP.
-4. **`executions`**: Consola interactiva de ejecuciones y consultas.
-5. **`reports`**: Reportes gerenciales y analítica.
-6. **`config`**: Configuración global, sucursales, usuarios y las 25+ pestañas maestras.
-
----
-
-## 5. Verificación de Integridad
-
-Tras actualizar `src/data/manual/modules.ts`:
-1. Ejecutar la verificación de tipos TypeScript: `npx tsc --noEmit`.
-2. Verificar en `http://localhost:3001/dashboard/manual` que la nueva opción se muestre automáticamente con su descripción de campos y pasos.
+- Con Node 22 actualizado y las dependencias instaladas, ejecuta `npm run test:manual` antes de confirmar y `npm run test:manual -- SHA_BASE` para comparar toda la entrega. Revisa también `npm run typecheck` y `npm run build`.
+- Ejecuta `npm run test:manual:ui` con Chromium o Chrome instalado. Define CHROME_PATH si no está en /usr/bin/chromium. La prueba renderiza el componente en aislamiento y no accede a datos contables.
+- Con una cuenta autorizada de pruebas, abre el puerto 3003 y comprueba el enlace Ayuda de cada pantalla afectada, la ruta `/dashboard/manual#identificador`, el buscador, la impresión y la correspondencia real de los pasos. Contrasta en PostgreSQL y SQL Server las operaciones afectadas cuando estén disponibles. No uses datos de producción.
+- Registra en la revisión los identificadores y enlaces, el comportamiento anterior y nuevo, los resultados y los bloqueos por motor. El control de Git detecta archivos modificados. El revisor confirma que el contenido corresponde a cada cambio. No declares verificados accesos o motores sin probarlos.

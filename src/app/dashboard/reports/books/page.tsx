@@ -18,6 +18,14 @@ export default function OfficialBooksPage() {
   const [endDate, setEndDate] = useState('2026-12-31');
   const [accountCode, setAccountCode] = useState('');
   const [bookData, setBookData] = useState<any>(null);
+  const [error, setError] = useState('');
+  const activeRequest = React.useRef<AbortController | null>(null);
+  const invalidate = () => {
+    activeRequest.current?.abort();
+    setLoading(false);
+    setError('');
+    setBookData(null);
+  };
   const [loading, setLoading] = useState(false);
   const [companyInfo, setCompanyInfo] = useState<{ company: string; detail: string }>({
     company: 'Cargando empresa...',
@@ -34,32 +42,42 @@ export default function OfficialBooksPage() {
   }, []);
 
   const loadBook = async () => {
+    invalidate();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     try {
       setLoading(true);
-      let endpoint = '/api/reports/auxiliary-book';
-      if (bookType === 'GENERAL_LEDGER') endpoint = '/api/reports/general-ledger';
-      if (bookType === 'JOURNAL_BOOK') endpoint = '/api/reports/journal-book';
-
-      const queryParams = new URLSearchParams({
-        startDate,
-        endDate,
-        ...(accountCode ? { accountCode } : {})
-      });
-
-      const res = await fetch(`${endpoint}?${queryParams.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        setBookData(json.data || json || null);
+      if (bookType === 'AUXILIARY' && !accountCode.trim()) {
+        setError('Escribe el código de una cuenta de movimiento del PUC.');
+        return;
       }
-    } catch (e) {
-      console.error('Error cargando libro oficial:', e);
+      const endpoint = bookType === 'AUXILIARY' ? 'auxiliary-book' :
+        bookType === 'GENERAL_LEDGER' ? 'general-ledger' : 'journal-book';
+      const params = new URLSearchParams({ startDate, endDate });
+      if (bookType === 'AUXILIARY') params.set('accountCode', accountCode.trim());
+      const res = await fetch('/api/reports/' + endpoint + '?' + params, {signal: controller.signal});
+      const json = await res.json();
+      if (controller.signal.aborted) return;
+      if (!res.ok || json.success === false) {
+        setError(res.status === 400 ? json.message : 'No se pudo generar la consulta. Intenta de nuevo.');
+        return;
+      }
+      setBookData(bookType === 'AUXILIARY' ? {
+        records: json.data.map((row: Record<string, unknown>) => ({
+          ...row, date: row.entryDate, accountCode: json.accountCode
+        }))
+      } : json.data || json);
+    } catch {
+      if (!controller.signal.aborted) setError('No se pudo cargar el informe.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadBook();
+    if (bookType === 'AUXILIARY' && !accountCode.trim()) invalidate();
+    else loadBook();
+    return () => activeRequest.current?.abort();
   }, [bookType]);
 
   return (
@@ -134,9 +152,10 @@ export default function OfficialBooksPage() {
           {bookType === 'AUXILIARY' && (
             <input
               type="text"
-              placeholder="Filtrar por Cuenta (Ej. 1105)"
+              placeholder="Cuenta de movimiento (ej. 110505)"
+              aria-label="Código de cuenta PUC"
               value={accountCode}
-              onChange={(e) => setAccountCode(e.target.value)}
+              onChange={(e) => { invalidate(); setAccountCode(e.target.value); }}
               className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none"
             />
           )}
@@ -145,7 +164,7 @@ export default function OfficialBooksPage() {
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => { invalidate(); setStartDate(e.target.value); }}
               className="bg-transparent text-slate-800 font-mono focus:outline-none"
             />
           </div>
@@ -154,7 +173,7 @@ export default function OfficialBooksPage() {
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => { invalidate(); setEndDate(e.target.value); }}
               className="bg-transparent text-slate-800 font-mono focus:outline-none"
             />
           </div>
@@ -174,11 +193,12 @@ export default function OfficialBooksPage() {
               : 'LIBRO DIARIO COLUMNARIO'}
           </h3>
           <p className="text-[11px] text-slate-400">
-            Período: {new Date(startDate).toLocaleDateString('es-CO')} al {new Date(endDate).toLocaleDateString('es-CO')}
+            Período: {startDate.split('-').reverse().join('/')} al {endDate.split('-').reverse().join('/')}
           </p>
         </div>
 
-        {loading ? (
+        {error ? <p role="alert" className="p-4 text-center text-sm text-red-700">{error}</p> :
+        !loading && !bookData ? <p className="p-4 text-center text-sm text-slate-600">Indica una cuenta de movimiento y pulsa Consultar Libro.</p> : loading ? (
           <div className="py-16 text-center text-slate-400">
             <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-blue-500" />
             <p className="text-xs font-semibold">Generando registros del libro contable...</p>
@@ -209,7 +229,7 @@ export default function OfficialBooksPage() {
                 ) : (
                   (bookData?.records || bookData?.lines || []).map((item: any, idx: number) => (
                     <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 text-slate-600">{item.date ? new Date(item.date).toLocaleDateString('es-CO') : '-'}</td>
+                      <td className="py-2 px-3 text-slate-600">{item.date ? new Date(item.date).toLocaleDateString('es-CO', {timeZone:'UTC'}) : '-'}</td>
                       <td className="py-2 px-3 font-bold text-slate-900">{item.entryNumber}</td>
                       <td className="py-2 px-3 font-bold text-blue-700">{item.accountCode}</td>
                       <td className="py-2 px-3 font-sans text-slate-700">{item.thirdPartyName || '-'}</td>

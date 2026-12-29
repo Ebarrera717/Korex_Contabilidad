@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { encryptPassword } from '@/lib/security';
+import { hash } from 'bcryptjs';
 import { requireApiPermission } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
   try {
     const auth = await requireApiPermission(request, 'master', 'User');
     if (!auth.ok) return auth.response;
-    let users = await prisma.user.findMany({
+    const users = await prisma.user.findMany({
       include: {
         role: {
           select: { id: true, name: true, description: true }
@@ -15,29 +15,6 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { createdAt: 'desc' }
     });
-
-    if (users.length === 0) {
-      // Seed default admin user
-      let adminRole = await prisma.role.findFirst({ where: { name: 'Administrador' } });
-      if (!adminRole) {
-        adminRole = await prisma.role.create({
-          data: { name: 'Administrador', description: 'Acceso total y configuración' }
-        });
-      }
-
-      const defaultAdmin = await prisma.user.create({
-        data: {
-          name: 'Administrador del Sistema',
-          email: 'admin@korex.com.co',
-          passwordHash: encryptPassword('Admin123*'),
-          roleId: adminRole.id,
-          isActive: true
-        },
-        include: { role: true }
-      });
-
-      users = [defaultAdmin];
-    }
 
     const sanitizedUsers = users.map((u) => ({
       id: u.id,
@@ -106,7 +83,7 @@ export async function POST(req: NextRequest) {
       data: {
         name: name.trim(),
         email: cleanEmail,
-        passwordHash: encryptPassword(password.trim()),
+        passwordHash: await hash(password.trim(), 12),
         roleId: assignedRoleId,
         isActive: isActive !== undefined ? Boolean(isActive) : true
       },

@@ -57,7 +57,7 @@ Este documento contiene las directrices, estándares y reglas maestras del proye
 - **Puerto del Servidor**: El servidor local de desarrollo y producción de Next.js se arranca por defecto en el puerto **`3003`** (o mediante la variable de entorno `PORT` asignada por `Korex-AI-Control-Center`).
 - **Prisma ORM**: Al modificar tablas o esquemas, ejecutar `npx prisma db pull` y `npx prisma generate` para mantener sincronizados los modelos tipados.
 - **Estandarización de UI (Tailwind CSS v4 & Lucide React)**: Cumplir con la armonía de colores, modales estandarizados, tokens de espaciado y tipografía definidos en el Skill `ui-design-harmony`.
-- **Manual Operativo Interactivo**: Mantener actualizado el manual en `src/data/manual/modules.ts` con cada funcionalidad agregada.
+- **Manual Operativo Interactivo**: aplica [$manual-updater](skills/manual-updater/SKILL.md) en cada cambio y valida el catálogo, las capturas y la ayuda contextual.
 
 ---
 

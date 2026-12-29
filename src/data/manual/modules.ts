@@ -17,14 +17,17 @@ export interface ManualModule {
 export const MANUAL_MODULES: ManualModule[] = [
     {
         id: 'fundacion',
-        title: 'Fundación y Arquitectura del Sistema',
+        title: 'Inicio, acceso y principios contables',
         description: 'Estructura base, seguridad, conectividad multibase y reglas maestras de operación.',
         icon: 'ShieldCheck',
         submodules: [
+            { id: 'tablero', title: 'Tablero Ejecutivo', description: 'Ubica los accesos rápidos y comprueba la empresa y el período de la cabecera.' },
+            { id: 'usuarios', title: 'Usuarios y permisos', description: 'En Gestión de Usuarios y Roles revisa las funciones que necesita la persona.' },
+            { id: 'licencia', title: 'Estado de la licencia', description: 'En Infraestructura y Base de Datos identifica la empresa y el entorno.' },
             {
                 id: 'seguridad-cifrado',
                 title: 'Seguridad y Cifrado de Credenciales',
-                description: 'Protección de contraseñas mediante Bcrypt y cifrado AES-256-CBC para cadenas de conexión.',
+                description: 'El acceso requiere una cuenta activa con un rol asignado. Iniciar sesión no crea usuarios.',
                 technicalDetails: [
                     'Algoritmo AES-256-CBC con vector de inicialización de 16 bytes.',
                     'Formato de almacenamiento seguro: ENC(iv:ciphertext).',
@@ -135,10 +138,11 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'contabilidad-general',
-        title: 'Núcleo Contable y Comprobantes (Fase 3)',
+        title: 'Núcleo Contable y Comprobantes',
         description: 'Emisión de comprobantes, motor de contabilización con partida doble, reversiones y cierres fiscales.',
         icon: 'Receipt',
         submodules: [
+            { id: 'consultas', title: 'Consultas avanzadas', description: 'Define Fecha Desde, Fecha Hasta y la vista de detalle o resumen.' },
             {
                 id: 'comprobantes',
                 title: 'Comprobantes Contables (Diario / Asientos)',
@@ -184,7 +188,7 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'tesoreria-bancos',
-        title: 'Gestión de Tesorería y Bancos (Fase 4)',
+        title: 'Gestión de Tesorería y Bancos',
         description: 'Administración de cajas generales/menores, recibos de caja (CI), comprobantes de egreso (CE), transferencias internas (CC) y conciliación bancaria.',
         icon: 'Wallet',
         submodules: [
@@ -242,7 +246,7 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'cartera-proveedores',
-        title: 'Cartera y Proveedores (CxC / CxP) (Fase 5)',
+        title: 'Cartera y Proveedores (CxC / CxP)',
         description: 'Gestión de facturas de venta y compra a crédito/contado, amortización por cuotas, análisis de edades, cruces de pagos, anticipos y notas débito/crédito.',
         icon: 'CreditCard',
         submodules: [
@@ -308,7 +312,7 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'activos-fijos-depreciacion',
-        title: 'Activos Fijos y Depreciaciones (Fase 6)',
+        title: 'Activos Fijos y Depreciaciones',
         description: 'Gestión de bienes de uso, vidas útiles bajo NIIF/Fiscal, motor mensual de depreciación lineal, mejoras capitalizables y enajenaciones/bajas.',
         icon: 'Building2',
         submodules: [
@@ -366,10 +370,11 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'reportes-libros-dian',
-        title: 'Reportes Financieros, Libros Oficiales e Impuestos DIAN (Fase 7)',
+        title: 'Reportes Financieros, Libros Oficiales e Impuestos DIAN',
         description: 'Estados financieros bajo NIIF, libros oficiales de contabilidad, declaraciones tributarias (IVA 300 / Retefuente 350) y medios magnéticos de Información Exógena DIAN (1001, 1007, 1008, 1009).',
         icon: 'FileBarChart',
         submodules: [
+            { id: 'disenador', title: 'Diseñar reportes', description: 'Pulsa Diseñar Nuevo Reporte, nómbralo y elige Fuente de Datos.' },
             {
                 id: 'estados-financieros-niif',
                 title: 'Estados Financieros NIIF (Balance y PyG)',
@@ -380,6 +385,7 @@ export const MANUAL_MODULES: ManualModule[] = [
                     'Agrupación jerárquica por clases (1: Activo, 2: Pasivo, 3: Patrimonio, 4: Ingresos, 5: Gastos, 6: Costos).'
                 ],
                 rules: [
+                    'La fecha de corte incluye el día completo. No sumes otra vez las subcuentas al total de cada clase.',
                     'El Balance General debe cumplir siempre la ecuación patrimonial de balance antes y después del cierre fiscal.',
                     'El cálculo de márgenes operativos y utilidad neta se deriva estrictamente de los comprobantes asentados (POSTED).'
                 ]
@@ -387,7 +393,7 @@ export const MANUAL_MODULES: ManualModule[] = [
             {
                 id: 'libros-oficiales-contabilidad',
                 title: 'Libros Oficiales de Contabilidad',
-                description: 'Reportes de auditoría y libros de registro legal: Balance de Prueba de sumas y saldos, Libro Auxiliar por cuenta y tercero, Libro Diario cronológico y Libro Mayor y Balances.',
+                description: 'El auxiliar requiere el código exacto de una cuenta de movimiento. Libros y reportes: Balance de Prueba de sumas y saldos, Libro Auxiliar por cuenta y tercero, Libro Diario cronológico y Libro Mayor y Balances.',
                 technicalDetails: [
                     'Funciones fnReporteBalancePrueba, fnReporteLibroAuxiliar, fnReporteLibroDiario y fnReporteLibroMayor.',
                     'Endpoints /api/reports/trial-balance, /api/reports/auxiliary-book, /api/reports/journal-book y /api/reports/general-ledger.',
@@ -421,10 +427,11 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'integraciones-interfaces-datos',
-        title: 'Integraciones e Interfaces de Datos (Fase 8)',
+        title: 'Integraciones e Interfaces de Datos',
         description: 'Mecanismos de ingesta y exportación masiva en Excel, CSV, JSON y XML para el Prevalidador DIAN, junto con webhooks y auditoría de transacciones con sistemas externos (ERP, Nómina, Facturación).',
         icon: 'ArrowLeftRight',
         submodules: [
+            { id: 'emparejar', title: 'Vincular una agencia', description: 'En la sección de integración verifica empresa y usuario autorizados.' },
             {
                 id: 'plantillas-mapeo-datos',
                 title: 'Plantillas y Mapeo Dinámico de Columnas',
@@ -474,7 +481,7 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'empaquetado-instaladores-servicios',
-        title: 'Empaquetado, Instaladores y Servicios de Windows (Fase 9)',
+        title: 'Empaquetado, Instaladores y Servicios de Windows',
         description: 'Arquitectura de distribución autónoma, instaladores y actualizadores Inno Setup con protección inviolable del .env, generadores batch y servicio de Windows.',
         icon: 'Package',
         submodules: [
@@ -522,7 +529,7 @@ export const MANUAL_MODULES: ManualModule[] = [
     },
     {
         id: 'certificacion-calidad-entrega',
-        title: 'Certificación de Calidad y Entrega (Fase 10)',
+        title: 'Certificación de Calidad y Entrega',
         description: 'Protocolo de pruebas automatizadas continuas, suite integral de validación en 7 capas y certificación de producción para Colombia.',
         icon: 'Award',
         submodules: [

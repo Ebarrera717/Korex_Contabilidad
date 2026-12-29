@@ -1,0 +1,6 @@
+interface:
+  display_name: "Manual operativo de Korex Contabilidad"
+  short_description: "Actualiza y prueba la ayuda de Contabilidad"
+  default_prompt: "Usa $manual-updater para revisar los cambios de Korex Contabilidad, actualizar las guías y comprobar su funcionamiento."
+policy:
+  allow_implicit_invocation: true

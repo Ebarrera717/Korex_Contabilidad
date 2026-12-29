@@ -20,6 +20,14 @@ export default function ReportsPage() {
   const [startDate, setStartDate] = useState('2026-01-01');
   const [endDate, setEndDate] = useState('2026-12-31');
   const [reportData, setReportData] = useState<any>(null);
+  const [error, setError] = useState('');
+  const activeRequest = React.useRef<AbortController | null>(null);
+  const invalidate = () => {
+    activeRequest.current?.abort();
+    setLoading(false);
+    setError('');
+    setReportData(null);
+  };
   const [loading, setLoading] = useState(false);
   const [companyInfo, setCompanyInfo] = useState<{ company: string; detail: string }>({
     company: 'Cargando empresa...',
@@ -36,27 +44,44 @@ export default function ReportsPage() {
   }, []);
 
   const loadReport = async () => {
+    invalidate();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     try {
       setLoading(true);
-      let endpoint = '/api/reports/balance-sheet';
-      if (reportType === 'INCOME_STATEMENT') endpoint = '/api/reports/income-statement';
-      if (reportType === 'TRIAL_BALANCE') endpoint = '/api/reports/trial-balance';
-
-      const url = `${endpoint}?startDate=${startDate}&endDate=${endDate}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = await res.json();
-        setReportData(json.data || json || null);
+      const endpoint = reportType === 'BALANCE_SHEET' ? 'balance-sheet' :
+        reportType === 'INCOME_STATEMENT' ? 'income-statement' : 'trial-balance';
+      const params = reportType === 'BALANCE_SHEET'
+        ? new URLSearchParams({ cutoffDate: endDate })
+        : new URLSearchParams({ startDate, endDate });
+      const res = await fetch('/api/reports/' + endpoint + '?' + params, {signal: controller.signal});
+      const json = await res.json();
+      if (controller.signal.aborted) return;
+      if (!res.ok || json.success === false) {
+        setError(res.status === 400 ? json.message : 'No se pudo generar la consulta. Intenta de nuevo.');
+        return;
       }
-    } catch (e) {
-      console.error('Error cargando estado financiero:', e);
+      if (reportType === 'BALANCE_SHEET') {
+        const entries = (group: string) => json.data
+          .filter((row: {class:string}) => row.class === group)
+          .map((row: {accountCode:string; accountName:string; balance:string | number}) =>
+            ({code:row.accountCode, name:row.accountName, balance:row.balance}));
+        setReportData({
+          assets: entries('ACTIVO'), liabilities: entries('PASIVO'), equity: entries('PATRIMONIO'),
+          totalAssets: json.summary.totalActivo, totalLiabilities: json.summary.totalPasivo,
+          totalEquity: json.summary.totalPatrimonio
+        });
+      } else setReportData(json.data || json);
+    } catch {
+      if (!controller.signal.aborted) setError('No se pudo cargar el informe.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadReport();
+    return () => activeRequest.current?.abort();
   }, [reportType]);
 
   return (
@@ -130,21 +155,22 @@ export default function ReportsPage() {
 
         {/* Date Pickers */}
         <div className="flex items-center gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
+          {reportType !== 'BALANCE_SHEET' && (<div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
             <span className="text-slate-400 font-semibold">Desde:</span>
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => { invalidate(); setStartDate(e.target.value); }}
               className="bg-transparent text-slate-800 font-mono focus:outline-none"
             />
-          </div>
+          </div>)}
+
           <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
             <span className="text-slate-400 font-semibold">Hasta:</span>
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => { invalidate(); setEndDate(e.target.value); }}
               className="bg-transparent text-slate-800 font-mono focus:outline-none"
             />
           </div>
@@ -165,12 +191,13 @@ export default function ReportsPage() {
               : 'BALANCE DE PRUEBA OFICIAL POR CUENTAS'}
           </h3>
           <p className="text-[11px] text-slate-400">
-            Período: {new Date(startDate).toLocaleDateString('es-CO')} al {new Date(endDate).toLocaleDateString('es-CO')} • Cifras en Pesos Colombianos (COP)
+            {reportType === 'BALANCE_SHEET' ? 'Corte al ' : "Período: " + startDate.split('-').reverse().join('/') + " al "}{endDate.split('-').reverse().join('/')} • Cifras en Pesos Colombianos (COP)
           </p>
         </div>
 
         {/* Report Content */}
-        {loading ? (
+        {error ? <p role="alert" className="p-4 text-center text-sm text-red-700">{error}</p> :
+        !loading && !reportData ? <p className="p-4 text-center text-sm text-slate-600">Selecciona la fecha y pulsa Generar Reporte.</p> : loading ? (
           <div className="py-16 text-center text-slate-400">
             <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-blue-500" />
             <p className="text-xs font-semibold">Calculando saldos y consolidando estados financieros...</p>

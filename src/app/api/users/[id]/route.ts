@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { encryptPassword } from '@/lib/security';
+import { hash } from 'bcryptjs';
 
 export async function PUT(
   req: Request,
@@ -22,7 +22,7 @@ export async function PUT(
     if (roleId) updateData.roleId = parseInt(roleId, 10);
     if (isActive !== undefined) updateData.isActive = Boolean(isActive);
     if (password && password.trim() !== '') {
-      updateData.passwordHash = encryptPassword(password.trim());
+      updateData.passwordHash = await hash(password.trim(), 12);
     }
 
     const updatedUser = await prisma.user.update({

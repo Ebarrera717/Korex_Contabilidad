@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { screens } from '@/data/manual/screens';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
@@ -52,6 +53,7 @@ const MENU_ITEMS = [
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const help = screens[pathname.split('/').slice(2).join('/') || 'home'];
   const router = useRouter();
   const [context, setContext] = useState<{engine:string;company:string;detail:string;period:string;open:boolean} | null>(null);
   useEffect(() => {
@@ -65,16 +67,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState({
-    name: 'Administrador del Sistema',
-    email: 'admin@korex.com.co',
-    initials: 'AD'
+    name: 'Usuario',
+    email: '',
+    initials: 'U'
   });
 
   useEffect(() => {
     // Leer datos del usuario desde cookies
     const cookies = document.cookie.split(';');
-    let name = 'Administrador del Sistema';
-    let email = 'admin@korex.com.co';
+    let name = 'Usuario';
+    let email = '';
 
     for (const cookie of cookies) {
       const [k, v] = cookie.trim().split('=');
@@ -87,7 +89,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       .map((n) => n[0])
       .slice(0, 2)
       .join('')
-      .toUpperCase() || 'AD';
+      .toUpperCase() || 'U';
 
     setCurrentUser({ name, email, initials });
   }, []);
@@ -189,6 +191,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <div className="flex items-center gap-3">
+            {help && (
+              <Link href={`/dashboard/manual#${help.guide}`} target="_blank" rel="noopener"
+                aria-label={`Ayuda de ${help.name} (nueva pestaña)`}
+                className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 p-2 text-xs font-bold text-blue-700 hover:bg-blue-100">
+                <HelpCircle size={17} /><span className="hidden lg:inline">Ayuda</span>
+              </Link>
+            )}
             {/* Indicador de Motor Activo */}
             <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200">
               <Database className="w-3.5 h-3.5 text-blue-600" />
