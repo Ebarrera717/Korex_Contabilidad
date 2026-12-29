@@ -67,12 +67,20 @@ export async function POST(req: NextRequest) {
             applyReteiva = false,
             priceList = null,
             notes = null,
-            isActive = true
+            isActive = true,
+            salespersonId = null
         } = body;
 
         if (!thirdPartyId || !subdivisionType || !code || !name) {
             return NextResponse.json(
                 { success: false, message: 'Tercero, tipo de subdivisión, código y nombre son obligatorios.' },
+                { status: 400 }
+            );
+        }
+
+        if (subdivisionType.trim().toUpperCase() === 'CUSTOMER' && (!salespersonId || Number(salespersonId) <= 0)) {
+            return NextResponse.json(
+                { success: false, message: 'Para crear o actualizar un Cliente es obligatorio asignar un Vendedor.' },
                 { status: 400 }
             );
         }
@@ -108,6 +116,12 @@ export async function POST(req: NextRequest) {
                 request.output('p_out_id', mssql.Int);
                 const result = await request.execute('dbo.spThirdPartySubdivisionGuardar');
                 savedId = result.output?.p_out_id || savedId;
+                if (savedId) {
+                    await pool.request()
+                        .input('subId', Number(savedId))
+                        .input('spId', salespersonId ? Number(salespersonId) : null)
+                        .query('UPDATE dbo.[ThirdPartySubdivision] SET [salespersonId]=@spId WHERE [id]=@subId');
+                }
             } finally {
                 await pool.close().catch(() => {});
             }
@@ -141,6 +155,12 @@ export async function POST(req: NextRequest) {
                 ]
             );
             savedId = rows[0]?.p_out_id || savedId;
+            if (savedId) {
+                await executePostgresQuery(
+                    'UPDATE public."ThirdPartySubdivision" SET "salespersonId"=$1 WHERE id=$2',
+                    [salespersonId ? Number(salespersonId) : null, Number(savedId)]
+                );
+            }
         }
 
         await recordTraceEvent({

@@ -40,6 +40,7 @@ interface Subdivision {
   paymentDays: number;
   creditLimit: number;
   accountId?: number | null;
+  salespersonId?: number | null;
   applyRetefuente: boolean;
   applyReteica: boolean;
   applyReteiva: boolean;
@@ -111,6 +112,7 @@ const emptySubdivision = (type: 'CUSTOMER' | 'SUPPLIER', index: number): Subdivi
   paymentDays: 0,
   creditLimit: 0,
   accountId: null,
+  salespersonId: null,
   applyRetefuente: true,
   applyReteica: false,
   applyReteiva: false,
@@ -135,6 +137,7 @@ export default function ThirdPartiesPage() {
   const [ciiuList, setCiiuList] = useState<CatalogParameter[]>([]);
   const [paymentTerms, setPaymentTerms] = useState<CatalogParameter[]>([]);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [salespeople, setSalespeople] = useState<{ id: number; code: string; name: string }[]>([]);
 
   // Modal de Parámetros
   const [paramsModalOpen, setParamsModalOpen] = useState(false);
@@ -183,9 +186,10 @@ export default function ThirdPartiesPage() {
 
   const loadCatalogs = async () => {
     try {
-      const [catRes, pucRes] = await Promise.all([
+      const [catRes, pucRes, spRes] = await Promise.all([
         fetch('/api/catalog-parameters?onlyActive=true'),
-        fetch('/api/puc')
+        fetch('/api/puc'),
+        fetch('/api/salespeople?onlyActive=true')
       ]);
 
       if (catRes.ok) {
@@ -202,6 +206,11 @@ export default function ThirdPartiesPage() {
         const pucJson = await pucRes.json();
         const pucRows: AccountOption[] = (pucJson.data || pucJson || []).filter((a: any) => a.allowsMovement);
         setAccounts(pucRows);
+      }
+
+      if (spRes.ok) {
+        const spJson = await spRes.json();
+        setSalespeople(spJson.data || []);
       }
     } catch (e) {
       console.error('Error cargando catálogos:', e);
@@ -414,6 +423,11 @@ export default function ThirdPartiesPage() {
     for (const sub of subdivisions) {
       if (!sub.code.trim() || !sub.name.trim()) {
         setErrorMsg('Todas las subdivisiones (Clientes/Proveedores) deben tener Código y Nombre.');
+        setActiveTab('SUBDIVISIONS');
+        return;
+      }
+      if (sub.subdivisionType === 'CUSTOMER' && !sub.salespersonId) {
+        setErrorMsg(`El Cliente "${sub.name}" debe tener un Vendedor asignado.`);
         setActiveTab('SUBDIVISIONS');
         return;
       }
@@ -1339,6 +1353,24 @@ export default function ThirdPartiesPage() {
                                 ))}
                               </select>
                             </div>
+                            {sub.subdivisionType === 'CUSTOMER' && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-600 mb-1">Vendedor Asignado *</label>
+                                <select
+                                  required
+                                  value={sub.salespersonId || ''}
+                                  onChange={(e) => updateSubdivision(idx, { salespersonId: e.target.value ? Number(e.target.value) : null })}
+                                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                                >
+                                  <option value="">-- Seleccione Vendedor --</option>
+                                  {salespeople.map((sp) => (
+                                    <option key={sp.id} value={sp.id}>
+                                      {sp.code} - {sp.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap gap-4 pt-1">

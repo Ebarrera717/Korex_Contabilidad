@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
                 SELECT 
                     a.[id], a.[code], a.[name], a.[level], a.[nature],
                     a.[allowsMovement], a.[requiresThirdParty], a.[requiresCostCenter],
+                    a.[accountTypeCode], a.[requiresInvoice], a.[requiresDueDate], a.[requiresSalesperson],
                     a.[parentId], p.[code] AS [parentCode], p.[name] AS [parentName],
                     a.[isActive]
                 FROM dbo.[Account] a
@@ -33,7 +34,17 @@ export async function GET(req: NextRequest) {
         }
 
         const data = await executePostgresQuery(
-            'SELECT * FROM public."fnPucListar"($1, $2, $3)',
+            `SELECT a.id, a.code, a.name, a.level, a.nature,
+                    a."allowsMovement", a."requiresThirdParty", a."requiresCostCenter",
+                    a."accountTypeCode", a."requiresInvoice", a."requiresDueDate", a."requiresSalesperson",
+                    a."parentId", p.code AS "parentCode", p.name AS "parentName",
+                    a."isActive"
+             FROM public."Account" a
+             LEFT JOIN public."Account" p ON a."parentId" = p.id
+             WHERE ($1::text IS NULL OR a.code ILIKE '%' || $1 || '%' OR a.name ILIKE '%' || $1 || '%')
+               AND ($2::int IS NULL OR a.level = $2)
+               AND ($3::boolean IS NULL OR a."allowsMovement" = $3)
+             ORDER BY a.code ASC`,
             [search, level, movementOnly]
         );
         return NextResponse.json({ success: true, data });
@@ -48,7 +59,8 @@ export async function POST(req: NextRequest) {
         const body = await req.json();
         const {
             id, code, name, level, nature, allowsMovement,
-            requiresThirdParty, requiresCostCenter, parentId, isActive
+            requiresThirdParty, requiresCostCenter, accountTypeCode,
+            requiresInvoice, requiresDueDate, requiresSalesperson, parentId, isActive
         } = body;
 
         if (!code || !name || !nature) {
@@ -56,6 +68,7 @@ export async function POST(req: NextRequest) {
         }
 
         const calculatedLevel = level || (code.length === 1 ? 1 : code.length === 2 ? 2 : code.length === 4 ? 3 : code.length === 6 ? 4 : 5);
+        const cleanTypeCode = accountTypeCode ? String(accountTypeCode).trim().toUpperCase() : null;
 
         if (isSQLServerMode()) {
             await executeSQLServerProcedure('spPucGuardar', {
@@ -70,6 +83,22 @@ export async function POST(req: NextRequest) {
                 p_parent_id: parentId || null,
                 p_is_active: isActive !== undefined ? (isActive ? 1 : 0) : 1
             });
+            const pool = await getSQLServerConnection();
+            try {
+                await pool.request()
+                    .input('code', String(code).trim())
+                    .input('typeCode', cleanTypeCode)
+                    .input('reqInv', requiresInvoice ? 1 : 0)
+                    .input('reqDue', requiresDueDate ? 1 : 0)
+                    .input('reqSp', requiresSalesperson ? 1 : 0)
+                    .query(`
+                        UPDATE dbo.[Account]
+                        SET [accountTypeCode]=@typeCode, [requiresInvoice]=@reqInv, [requiresDueDate]=@reqDue, [requiresSalesperson]=@reqSp, [updatedAt]=GETDATE()
+                        WHERE [code]=@code
+                    `);
+            } finally {
+                await pool.close().catch(() => {});
+            }
         } else {
             await executePostgresQuery(
                 'CALL public."spPucGuardar"($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
@@ -78,6 +107,12 @@ export async function POST(req: NextRequest) {
                     requiresThirdParty || false, requiresCostCenter || false, parentId || null,
                     isActive !== undefined ? isActive : true
                 ]
+            );
+            await executePostgresQuery(
+                `UPDATE public."Account"
+                 SET "accountTypeCode"=$1, "requiresInvoice"=$2, "requiresDueDate"=$3, "requiresSalesperson"=$4, "updatedAt"=CURRENT_TIMESTAMP
+                 WHERE code=$5`,
+                [cleanTypeCode, Boolean(requiresInvoice), Boolean(requiresDueDate), Boolean(requiresSalesperson), String(code).trim()]
             );
         }
 

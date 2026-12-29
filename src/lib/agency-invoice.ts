@@ -22,7 +22,7 @@ const catalogs = {
     table: 'ThirdParty',
     code: '"documentNumber"',
     name: '"fullName"',
-    extra: '"documentType"',
+    extra: '"documentType","isCustomer","isSupplier","isEmployee"',
     condition: '',
     max: 50,
   },
@@ -34,6 +34,14 @@ const catalogs = {
     extra: 'prefix',
     condition: '"isAutomatic"',
     max: 20,
+  },
+  SALESPERSON_LIST: {
+    table: 'Salesperson',
+    code: 'code',
+    name: 'name',
+    extra: 'email',
+    condition: '',
+    max: 30,
   },
 }
 export function isAgencyCatalog(event: unknown): event is keyof typeof catalogs {
@@ -290,6 +298,54 @@ async function listCatalog(q: Query, ms: boolean, body: any) {
   )
   const more = !codes && rows.length > 20
   const items = more ? rows.slice(0, 20) : rows
+  if (event === 'THIRD_PARTY_LIST' && items.length > 0) {
+    try {
+      const docCodes = items.map((r: any) => String(r.code || '')).filter(Boolean)
+      const ph = docCodes.map(() => '?').join(',')
+      const subRows = await q(
+        `SELECT tp."documentNumber" AS docCode,
+                sub."subdivisionType" AS subType,
+                sub."paymentDays" AS paymentDays,
+                sp.code AS salespersonCode,
+                sp.name AS salespersonName,
+                acc.code AS accountCode
+         FROM @db."ThirdPartySubdivision" sub
+         INNER JOIN @db."ThirdParty" tp ON tp.id = sub."thirdPartyId"
+         LEFT JOIN @db."Salesperson" sp ON sp.id = sub."salespersonId"
+         LEFT JOIN @db."Account" acc ON acc.id = sub."accountId"
+         WHERE sub."isActive" = ${ms ? '1' : 'true'} AND tp."documentNumber" IN (${ph})
+         ORDER BY sub.id ASC`,
+        ...docCodes,
+      )
+      const byDoc = new Map<string, any>()
+      for (const s of subRows || []) {
+        const key = String(s.docCode || '').trim().toUpperCase()
+        const entry = byDoc.get(key) || {}
+        const st = String(s.subType || '').trim().toUpperCase()
+        if (st === 'CUSTOMER' && entry.paymentDays === undefined) {
+          entry.paymentDays = Number(s.paymentDays) || 0
+          entry.salespersonCode = s.salespersonCode || null
+          entry.salespersonName = s.salespersonName || null
+          entry.receivableAccount = s.accountCode || null
+        } else if (st === 'SUPPLIER' && !entry.payableAccount) {
+          entry.payableAccount = s.accountCode || null
+        }
+        byDoc.set(key, entry)
+      }
+      for (const it of items) {
+        const extraInfo = byDoc.get(String(it.code || '').trim().toUpperCase())
+        if (extraInfo) {
+          it.paymentDays = extraInfo.paymentDays ?? 0
+          it.salespersonCode = extraInfo.salespersonCode ?? null
+          it.salespersonName = extraInfo.salespersonName ?? null
+          it.receivableAccount = extraInfo.receivableAccount ?? null
+          it.payableAccount = extraInfo.payableAccount ?? null
+        }
+      }
+    } catch {
+      // Ignore if ThirdPartySubdivision/Salesperson not present on legacy schema
+    }
+  }
   return {
     success: true,
     companyId,

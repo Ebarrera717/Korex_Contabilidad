@@ -22,8 +22,12 @@ interface Account {
   nature: 'DEBIT' | 'CREDIT';
   allowsMovement?: boolean;
   isMovement?: boolean;
+  accountTypeCode?: string | null;
   requiresThirdParty?: boolean;
   requiresCostCenter?: boolean;
+  requiresInvoice?: boolean;
+  requiresDueDate?: boolean;
+  requiresSalesperson?: boolean;
   isActive?: boolean;
 }
 
@@ -31,6 +35,7 @@ type ImportSourceType = 'ZEUS_SQLSERVER' | 'EXTERNAL_SQLSERVER' | 'CSV_EXCEL';
 
 export default function PucPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountTypes, setAccountTypes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
@@ -54,21 +59,36 @@ export default function PucPage() {
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<{ total: number; byLevel: Record<string, number>; sample: any[] } | null>(null);
 
-  const [formData, setFormData] = useState({
+  const emptyForm = {
+    id: null as number | null,
     code: '',
     name: '',
-    nature: 'DEBIT',
-    allowsMovement: true
-  });
+    nature: 'DEBIT' as 'DEBIT' | 'CREDIT',
+    allowsMovement: true,
+    accountTypeCode: '',
+    requiresThirdParty: false,
+    requiresCostCenter: false,
+    requiresInvoice: false,
+    requiresDueDate: false,
+    requiresSalesperson: false
+  };
+  const [formData, setFormData] = useState(emptyForm);
 
   const loadAccounts = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/puc');
-      if (res.ok) {
-        const json = await res.json();
+      const [resPuc, resTypes] = await Promise.all([
+        fetch('/api/puc'),
+        fetch('/api/account-types?onlyActive=true')
+      ]);
+      if (resPuc.ok) {
+        const json = await resPuc.json();
         const data = json.data || json || [];
         setAccounts(data);
+      }
+      if (resTypes.ok) {
+        const jsonTypes = await resTypes.json();
+        setAccountTypes(jsonTypes.data || []);
       }
     } catch (e) {
       console.error('Error cargando PUC:', e);
@@ -81,6 +101,40 @@ export default function PucPage() {
     loadAccounts();
   }, []);
 
+  const handleOpenEditAccount = (acc: Account) => {
+    setFormData({
+      id: acc.id ? Number(acc.id) : null,
+      code: acc.code,
+      name: acc.name,
+      nature: acc.nature || 'DEBIT',
+      allowsMovement: acc.allowsMovement !== undefined ? Boolean(acc.allowsMovement) : Boolean(acc.isMovement),
+      accountTypeCode: acc.accountTypeCode || '',
+      requiresThirdParty: Boolean(acc.requiresThirdParty),
+      requiresCostCenter: Boolean(acc.requiresCostCenter),
+      requiresInvoice: Boolean(acc.requiresInvoice),
+      requiresDueDate: Boolean(acc.requiresDueDate),
+      requiresSalesperson: Boolean(acc.requiresSalesperson)
+    });
+    setShowModal(true);
+  };
+
+  const handleSelectAccountType = (typeCode: string) => {
+    const found = accountTypes.find((t) => t.code === typeCode);
+    if (found) {
+      setFormData((prev) => ({
+        ...prev,
+        accountTypeCode: typeCode,
+        requiresThirdParty: Boolean(found.requiresThirdParty),
+        requiresCostCenter: Boolean(found.requiresCostCenter),
+        requiresInvoice: Boolean(found.requiresInvoice),
+        requiresDueDate: Boolean(found.requiresDueDate),
+        requiresSalesperson: Boolean(found.requiresSalesperson)
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, accountTypeCode: typeCode }));
+    }
+  };
+
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -92,7 +146,7 @@ export default function PucPage() {
 
       if (res.ok) {
         setShowModal(false);
-        setFormData({ code: '', name: '', nature: 'DEBIT', allowsMovement: true });
+        setFormData(emptyForm);
         loadAccounts();
       } else {
         const err = await res.json();
@@ -268,6 +322,8 @@ export default function PucPage() {
               <th className="py-3 px-4 text-center">Nivel</th>
               <th className="py-3 px-4 text-center">Naturaleza</th>
               <th className="py-3 px-4 text-center">Movimiento</th>
+              <th className="py-3 px-4">Parámetros Obligatorios</th>
+              <th className="py-3 px-4 text-right">Acción</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -303,6 +359,25 @@ export default function PucPage() {
                       <span className="text-slate-400 text-[11px]">No (Mayor)</span>
                     )}
                   </td>
+                  <td className="py-2.5 px-4">
+                    <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                      {acc.accountTypeCode && <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{acc.accountTypeCode}</span>}
+                      {acc.requiresThirdParty && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">Tercero</span>}
+                      {acc.requiresCostCenter && <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700">C. Costo</span>}
+                      {acc.requiresInvoice && <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">Factura</span>}
+                      {acc.requiresDueDate && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700">Venc.</span>}
+                      {acc.requiresSalesperson && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">Vendedor</span>}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditAccount(acc)}
+                      className="text-blue-600 hover:underline font-semibold text-[11px]"
+                    >
+                      Editar
+                    </button>
+                  </td>
                 </tr>
               );
             })}
@@ -310,12 +385,14 @@ export default function PucPage() {
         </table>
       </div>
 
-      {/* Modal Crear Cuenta */}
+      {/* Modal Crear / Editar Cuenta */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Crear Nueva Cuenta PUC</h3>
+              <h3 className="text-base font-bold text-slate-900">
+                {formData.id ? 'Editar Cuenta PUC y Parámetros' : 'Crear Nueva Cuenta PUC'}
+              </h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
@@ -368,6 +445,72 @@ export default function PucPage() {
                       className="rounded text-blue-600"
                     />
                     <span>Cuenta de Movimiento</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Cuenta (autocompleta reglas)</label>
+                  <select
+                    value={formData.accountTypeCode}
+                    onChange={(e) => handleSelectAccountType(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                  >
+                    <option value="">-- Personalizada / Sin tipo --</option>
+                    {accountTypes.map((at) => (
+                      <option key={at.id} value={at.code}>
+                        {at.code} - {at.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs text-slate-700">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.requiresThirdParty}
+                      onChange={(e) => setFormData({ ...formData, requiresThirdParty: e.target.checked })}
+                      className="rounded text-blue-600"
+                    />
+                    <span>Exige Tercero</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.requiresCostCenter}
+                      onChange={(e) => setFormData({ ...formData, requiresCostCenter: e.target.checked })}
+                      className="rounded text-blue-600"
+                    />
+                    <span>Exige Centro de Costo</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.requiresInvoice}
+                      onChange={(e) => setFormData({ ...formData, requiresInvoice: e.target.checked })}
+                      className="rounded text-blue-600"
+                    />
+                    <span>Exige Factura / Cruce</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.requiresDueDate}
+                      onChange={(e) => setFormData({ ...formData, requiresDueDate: e.target.checked })}
+                      className="rounded text-blue-600"
+                    />
+                    <span>Exige Vencimiento</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.requiresSalesperson}
+                      onChange={(e) => setFormData({ ...formData, requiresSalesperson: e.target.checked })}
+                      className="rounded text-blue-600"
+                    />
+                    <span>Exige Vendedor</span>
                   </label>
                 </div>
               </div>

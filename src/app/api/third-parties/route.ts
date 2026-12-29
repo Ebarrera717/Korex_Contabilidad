@@ -110,6 +110,17 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ success: false, message: 'Número de Documento es obligatorio.' }, { status: 400 });
         }
 
+        if (Array.isArray(subdivisions)) {
+            for (const sub of subdivisions) {
+                if (String(sub?.subdivisionType || '').trim().toUpperCase() === 'CUSTOMER' && (!sub.salespersonId || Number(sub.salespersonId) <= 0)) {
+                    return NextResponse.json(
+                        { success: false, message: `El cliente "${sub.name || sub.code || ''}" requiere un vendedor asignado.` },
+                        { status: 400 }
+                    );
+                }
+            }
+        }
+
         let finalDv = verificationDigit;
         if ((!finalDv || String(finalDv).trim() === '') && (documentType === 'NIT' || personType === 'JURIDICA')) {
             finalDv = calculateVerificationDigit(documentNumber);
@@ -200,7 +211,14 @@ export async function POST(req: NextRequest) {
                         subReq.input('p_notes', sub.notes || null);
                         subReq.input('p_is_active', sub.isActive !== false ? 1 : 0);
                         subReq.output('p_out_id', mssql.Int);
-                        await subReq.execute('dbo.spThirdPartySubdivisionGuardar');
+                        const subRes = await subReq.execute('dbo.spThirdPartySubdivisionGuardar');
+                        const savedSubId = subRes.output?.p_out_id || (sub.id ? Number(sub.id) : null);
+                        if (savedSubId) {
+                            await pool.request()
+                                .input('subId', savedSubId)
+                                .input('spId', sub.salespersonId ? Number(sub.salespersonId) : null)
+                                .query('UPDATE dbo.[ThirdPartySubdivision] SET [salespersonId]=@spId WHERE [id]=@subId');
+                        }
                     }
                 }
             } finally {
@@ -234,7 +252,7 @@ export async function POST(req: NextRequest) {
             if (thirdPartyId && Array.isArray(subdivisions)) {
                 for (const sub of subdivisions) {
                     if (!sub.code || !sub.name || !sub.subdivisionType) continue;
-                    await executePostgresQuery(
+                    const subRows = await executePostgresQuery(
                         'CALL public."spThirdPartySubdivisionGuardar"($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)',
                         [
                             sub.id ? Number(sub.id) : null,
@@ -262,6 +280,13 @@ export async function POST(req: NextRequest) {
                             null
                         ]
                     );
+                    const savedSubId = subRows[0]?.p_out_id || (sub.id ? Number(sub.id) : null);
+                    if (savedSubId) {
+                        await executePostgresQuery(
+                            'UPDATE public."ThirdPartySubdivision" SET "salespersonId"=$1 WHERE id=$2',
+                            [sub.salespersonId ? Number(sub.salespersonId) : null, savedSubId]
+                        );
+                    }
                 }
             }
         }
